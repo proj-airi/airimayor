@@ -27,7 +27,7 @@ namespace CS2MCP
             CityOsmEdit.CheckEditedTags(original, edited, kind == TypedNetworkKinds.Footway ? "highway" : "railway",
                 "bridge", "tunnel", "layer", "airimayor:prefab");
             return FindOsmInfrastructureAsset(NetPrefabQuery, CityOsm.Tag(edited, "airimayor:prefab"), existing,
-                asset => IsPlaceableNetworkPrefab(asset) && OsmTransportPrefabKind(asset) == kind);
+                asset => IsPlaceableNetworkPrefab(asset) && OsmTransportPrefabKind(asset) == kind ? asset : Entity.Null);
         }
     }
 }

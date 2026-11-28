@@ -72,7 +72,7 @@ namespace CS2MCP
                 ? FurniturePrefabQuery
                 : CurbObjectPrefabQuery;
             Entity prefab = FindOsmInfrastructureAsset(assets, CityOsm.Tag(edited, "airimayor:prefab"), existing,
-                asset => OsmStandalonePointPrefab(asset) == nextKind);
+                asset => OsmStandalonePointPrefab(asset) == nextKind ? asset : Entity.Null);
             quaternion rotation = quaternion.identity;
             if (existing != Entity.Null)
             {

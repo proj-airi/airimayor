@@ -1,9 +1,24 @@
 using System;
+using Colossal.Mathematics;
+using Unity.Entities;
 
 namespace CS2MCP
 {
     internal static class CityOsmInfrastructure
     {
+        public static Entity BuriedUtility(Entity selected, TypedNetworkKinds wanted,
+            Func<Entity, (TypedNetworkKinds Kinds, Entity Underground, Bounds1 Range)> inspect)
+        {
+            var asset = inspect(selected);
+            if (wanted == TypedNetworkKinds.None || asset.Kinds != wanted) return Entity.Null;
+            if (asset.Underground != Entity.Null)
+            {
+                selected = asset.Underground;
+                asset = inspect(selected);
+            }
+            return asset.Kinds == wanted && asset.Range.min < 0f ? selected : Entity.Null;
+        }
+
         public static TypedNetworkKinds UtilityKinds(OsmWay way)
         {
             string location = CityOsm.Tag(way, "location");

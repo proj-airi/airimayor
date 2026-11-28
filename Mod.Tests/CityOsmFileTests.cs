@@ -1,4 +1,5 @@
 using Colossal.Mathematics;
+using Unity.Entities;
 using Unity.Mathematics;
 using Xunit;
 
@@ -6,6 +7,33 @@ namespace CS2MCP
 {
     public sealed class CityOsmFileTests
     {
+        [Fact]
+        public void Underground_utilities_select_a_matching_native_prefab_with_buried_depth()
+        {
+            var line = new Entity { Index = 1, Version = 1 };
+            var cable = new Entity { Index = 2, Version = 1 };
+            var overheadOnly = new Entity { Index = 3, Version = 1 };
+            var pipe = new Entity { Index = 4, Version = 1 };
+            var mismatchedLine = new Entity { Index = 5, Version = 1 };
+            var assets = new Dictionary<Entity, (TypedNetworkKinds Kinds, Entity Underground, Bounds1 Range)>
+            {
+                [line] = (TypedNetworkKinds.LowVoltage, cable, new Bounds1(0, 10)),
+                [cable] = (TypedNetworkKinds.LowVoltage, Entity.Null, new Bounds1(-50, -10)),
+                [overheadOnly] = (TypedNetworkKinds.LowVoltage, Entity.Null, new Bounds1(0, 10)),
+                [pipe] = (TypedNetworkKinds.Sewage, Entity.Null, new Bounds1(-50, -10)),
+                [mismatchedLine] = (TypedNetworkKinds.LowVoltage, pipe, new Bounds1(0, 10)),
+            };
+            var route = new OsmWay(-1);
+            route.Tags["power"] = "cable";
+            var wanted = CityOsmInfrastructure.UtilityKinds(route);
+
+            Assert.Equal(cable, CityOsmInfrastructure.BuriedUtility(line, wanted, asset => assets[asset]));
+            Assert.Equal(cable, CityOsmInfrastructure.BuriedUtility(cable, wanted, asset => assets[asset]));
+            Assert.Equal(Entity.Null, CityOsmInfrastructure.BuriedUtility(overheadOnly, wanted, asset => assets[asset]));
+            Assert.Equal(Entity.Null, CityOsmInfrastructure.BuriedUtility(mismatchedLine, wanted, asset => assets[asset]));
+            Assert.Equal(pipe, CityOsmInfrastructure.BuriedUtility(pipe, TypedNetworkKinds.Sewage, asset => assets[asset]));
+        }
+
         [Fact]
         public void Empty_land_has_a_geographic_extent_and_a_revision_specific_to_this_city_and_rectangle()
         {

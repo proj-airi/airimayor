@@ -19,7 +19,16 @@ namespace CS2MCP
             TypedNetworkKinds wanted = CityOsmInfrastructure.UtilityKinds(target);
             string name = CityOsm.Tag(target, "airimayor:prefab");
             return FindOsmInfrastructureAsset(NetPrefabQuery, name, existing,
-                entity => IsPlaceableNetworkPrefab(entity) && ClassifyNetPrefab(entity) == wanted);
+                asset => CityOsmInfrastructure.BuriedUtility(asset, wanted, InspectUtilityAsset));
+        }
+
+        private (TypedNetworkKinds Kinds, Entity Underground, Bounds1 Range) InspectUtilityAsset(Entity prefab)
+        {
+            if (!IsPlaceableNetworkPrefab(prefab) ||
+                !(EntityManager.HasComponent<PowerLineData>(prefab) || EntityManager.HasComponent<PipelineData>(prefab)))
+                return default;
+            var placement = EntityManager.GetComponentData<PlaceableNetData>(prefab);
+            return (ClassifyNetPrefab(prefab), placement.m_UndergroundPrefab, placement.m_ElevationRange);
         }
 
         private float OsmUtilityHeight(Entity prefab, float3 position, ref TerrainHeightData terrain)
@@ -31,13 +40,15 @@ namespace CS2MCP
             return TerrainUtils.SampleHeight(ref terrain, position) + depth;
         }
 
-        private Entity FindOsmInfrastructureAsset(EntityQuery assets, string name, Entity existing, Func<Entity, bool> matches)
+        private Entity FindOsmInfrastructureAsset(EntityQuery assets, string name, Entity existing, Func<Entity, Entity> resolve)
         {
             PrefabSystem prefabs = World.GetOrCreateSystemManaged<PrefabSystem>();
             if (existing != Entity.Null)
             {
                 Entity current = EntityManager.GetComponentData<PrefabRef>(existing).m_Prefab;
-                if ((name == null || PrefabDisplayName(prefabs, current) == name) && matches(current)) return current;
+                Entity resolved = resolve(current);
+                if (resolved != Entity.Null && (name == null || PrefabDisplayName(prefabs, current) == name ||
+                    PrefabDisplayName(prefabs, resolved) == name)) return resolved;
             }
             using (NativeArray<Entity> entities = assets.ToEntityArray(Allocator.Temp))
             {
@@ -45,12 +56,14 @@ namespace CS2MCP
                 Entity best = Entity.Null;
                 foreach (Entity prefab in entities)
                 {
-                    if (IsLocked(prefab) || !matches(prefab) || !EntityManager.HasComponent<UIObjectData>(prefab)) continue;
+                    if (IsLocked(prefab) || !EntityManager.HasComponent<UIObjectData>(prefab)) continue;
+                    Entity resolved = resolve(prefab);
+                    if (resolved == Entity.Null || (resolved != prefab && IsLocked(resolved))) continue;
                     string candidate = PrefabDisplayName(prefabs, prefab);
-                    if (name != null && name != candidate) continue;
+                    if (name != null && name != candidate && name != PrefabDisplayName(prefabs, resolved)) continue;
                     if (best != Entity.Null && string.CompareOrdinal(candidate, bestName) >= 0) continue;
                     bestName = candidate;
-                    best = prefab;
+                    best = resolved;
                 }
                 if (best != Entity.Null) return best;
             }
@@ -106,7 +119,7 @@ namespace CS2MCP
             CityOsmEdit.CheckEditedTags(previous, node, "name", "public_transport", "highway", "bus", "tram", "taxi", "ele", "airimayor:prefab");
             string mode = CityOsmInfrastructure.PlatformMode(node);
             Entity prefab = FindOsmInfrastructureAsset(CurbObjectPrefabQuery, CityOsm.Tag(node, "airimayor:prefab"), existing,
-                asset => OsmCurbStopMode(asset) == mode);
+                asset => OsmCurbStopMode(asset) == mode ? asset : Entity.Null);
             float3 point = after.Positions[node.Id];
             if (node.Tags.ContainsKey("ele") && !math.isfinite(point.y)) throw new FormatException($"Stop {node.Id} needs a numeric elevation.");
             var placement = new OsmBuildingPlacement { Kind = OsmKind.Node, WayId = node.Id, Original = existing, Prefab = prefab };
