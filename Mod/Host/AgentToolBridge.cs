@@ -65,20 +65,22 @@ namespace airimayor.Host
             Task<CS2MCP.BridgeResponse> before = write
                 ? bridge.InvokeAsync(CS2MCP.RequestHandlers.LedgerRoute)
                 : null;
-            Task<CS2MCP.BridgeResponse> bridgeTask = bridge.InvokeAsync(tool.Route, query);
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            lifetime.CancelAfter(BridgeTimeoutMs);
+            Task<CS2MCP.BridgeResponse> bridgeTask = bridge.InvokeAsync(tool.Route, query, cancellationToken: lifetime.Token);
             Task completed = await Task.WhenAny(bridgeTask, Task.Delay(BridgeTimeoutMs, cancellationToken));
             CS2MCP.BridgeResponse response = completed == bridgeTask
                 ? await bridgeTask
                 : null;
             if (response == null)
             {
+                lifetime.Cancel();
                 if (advance)
                 {
                     bridge.CancelTimedRun();
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                return Error($"tool '{tool.Name}' did not complete within {BridgeTimeoutMs / 1000}s; " +
-                             "the game may be busy, retry once or switch approach");
+                return Error($"The city did not confirm '{tool.Name}' within {BridgeTimeoutMs / 1000} seconds. Read the site before retrying.");
             }
             ToolInvocationResult result;
             if (!response.Success)

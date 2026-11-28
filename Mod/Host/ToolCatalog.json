@@ -1997,7 +1997,7 @@
     },
     {
       "name": "save_game",
-      "description": "Trigger a manual save at the player's request. The default name is timestamped.",
+      "description": "Save the current city at the player's request. Waits for the game to finish saving. The default name is timestamped.",
       "parameters": {
         "type": "object",
         "properties": {
