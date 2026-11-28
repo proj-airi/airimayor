@@ -714,6 +714,12 @@ namespace airimayor
                 { ChatLocale.Id("Status.Error"), "Error" },
                 { ChatLocale.Id("Status.Queued"), "queued" },
                 { ChatLocale.Id("Plan.None"), "No active plan" },
+                { ChatLocale.Id("Plan.Pending"), "Pending" },
+                { ChatLocale.Id("Plan.InProgress"), "In progress" },
+                { ChatLocale.Id("Plan.Completed"), "Completed" },
+                { ChatLocale.Id("Plan.PriorityHigh"), "High priority" },
+                { ChatLocale.Id("Plan.PriorityMedium"), "Medium priority" },
+                { ChatLocale.Id("Plan.PriorityLow"), "Low priority" },
             };
         }
 

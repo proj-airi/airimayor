@@ -109,6 +109,12 @@ namespace airimayor
                 { ChatLocale.Id("Status.Error"), "错误" },
                 { ChatLocale.Id("Status.Queued"), "条排队中" },
                 { ChatLocale.Id("Plan.None"), "没有当前计划" },
+                { ChatLocale.Id("Plan.Pending"), "待处理" },
+                { ChatLocale.Id("Plan.InProgress"), "进行中" },
+                { ChatLocale.Id("Plan.Completed"), "已完成" },
+                { ChatLocale.Id("Plan.PriorityHigh"), "高优先级" },
+                { ChatLocale.Id("Plan.PriorityMedium"), "中优先级" },
+                { ChatLocale.Id("Plan.PriorityLow"), "低优先级" },
             };
         }
 

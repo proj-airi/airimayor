@@ -201,6 +201,11 @@
   text-overflow: ellipsis;
 }
 
+.planPriority {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .planStatus {
   flex: 0 0 auto;
   width: 14rem;
