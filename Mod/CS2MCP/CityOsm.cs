@@ -235,9 +235,9 @@ namespace CS2MCP
                 if (building.FacilityUpgrades != null)
                     foreach (string upgrade in building.FacilityUpgrades)
                         way.Tags[CityOsmFacilityUpgrades.Tag(upgrade)] = "yes";
-                if (building.Building == "school")
+                if (BuildingHasAmenityTag(building.Building))
                 {
-                    way.Tags["amenity"] = "school";
+                    way.Tags["amenity"] = building.Building;
                 }
                 way.Tags[PoseTag] = Pack(building.Position.x, building.Position.y, building.Position.z,
                     building.Rotation.value.x, building.Rotation.value.y, building.Rotation.value.z, building.Rotation.value.w,
@@ -253,6 +253,8 @@ namespace CS2MCP
             }
             return document;
         }
+
+        internal static bool BuildingHasAmenityTag(string building) => building == "school" || building == "fire_station";
 
         public static CityOsmGeometry Import(OsmDocument document)
         {

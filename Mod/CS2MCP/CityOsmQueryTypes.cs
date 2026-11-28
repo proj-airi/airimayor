@@ -24,7 +24,7 @@ namespace CS2MCP
 
         internal static CityOsmQueryTypes BuildingTypes(string json) => Read(json, "building_types", kBuildingTypes);
 
-        internal static string BuildingType(string buildingTag) => buildingTag == "yes" ? "other" : buildingTag;
+        internal static string BuildingType(string buildingTag) => Array.IndexOf(kBuildingTypes, buildingTag) >= 0 ? buildingTag : "other";
 
         internal bool Includes(string type) => m_Selected == null || m_Selected.Contains(type);
 

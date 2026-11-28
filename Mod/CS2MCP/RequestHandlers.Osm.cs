@@ -373,6 +373,10 @@ namespace CS2MCP
             {
                 return "school";
             }
+            if (EntityManager.HasComponent<FireStationData>(prefab))
+            {
+                return "fire_station";
+            }
             if (EntityManager.HasComponent<SpawnableBuildingData>(prefab))
             {
                 Entity zone = EntityManager.GetComponentData<SpawnableBuildingData>(prefab).m_ZonePrefab;

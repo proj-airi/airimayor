@@ -51,6 +51,27 @@ namespace CS2MCP
         }
 
         [Fact]
+        public void Fire_station_lot_retains_standard_osm_tags()
+        {
+            var station = new CityOsmBuildingSource
+            {
+                Index = 42,
+                Entity = "42:3",
+                Prefab = "FireHouse02",
+                Building = "fire_station",
+                Position = new float3(-1151, 87, 1909),
+                Rotation = quaternion.identity,
+                LotSize = new float2(24, 32),
+            };
+            OsmDocument document = CityOsm.Export(Array.Empty<CityOsmRoadSource>(), new[] { station });
+            CityOsmGeometry reopened = CityOsm.Import(OsmDocument.Read(document.Write()));
+            OsmWay lot = Assert.Single(CityOsm.Export(reopened).Ways.Values);
+            Assert.Equal("fire_station", lot.Tags["building"]);
+            Assert.Equal("fire_station", lot.Tags["amenity"]);
+            Assert.Equal("other", CityOsmQueryTypes.BuildingType(lot.Tags["building"]));
+        }
+
+        [Fact]
         public void A_side_street_at_a_former_shape_point_splits_the_native_curve_exactly()
         {
             var arterial = Arterial();

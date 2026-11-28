@@ -154,7 +154,7 @@ namespace CS2MCP
         {
             string requested = CityOsm.Tag(way, "airimayor:prefab");
             string amenity = CityOsm.Tag(way, "amenity");
-            if (amenity != null && amenity != "school")
+            if (amenity != null && !CityOsm.BuildingHasAmenityTag(amenity))
             {
                 throw new FormatException($"Building {way.Id} cannot represent amenity={amenity}.");
             }
@@ -186,8 +186,8 @@ namespace CS2MCP
                         if (IsLocked(candidate) || !IsIndependentBuildingPrefab(candidate)) continue;
                         string name = PrefabDisplayName(prefabs, candidate);
                         if (requested != null && requested != name) continue;
-                        if (amenity == "school" && !EntityManager.HasComponent<SchoolData>(candidate)) continue;
                         string kind = OsmBuildingKind(candidate);
+                        if (amenity != null && kind != amenity) continue;
                         bool apartment = building.Building == "apartments" && kind == "residential";
                         bool retail = building.Building == "retail" && kind == "commercial";
                         if (building.Building != "yes" && building.Building != kind && !apartment && !retail) continue;
