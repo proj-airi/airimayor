@@ -49,7 +49,6 @@ export function hydrateTranscript(messages: StateMessage[]): Transcript {
         name: message.tool ?? "tool",
         args: "",
         result: text.length > 0 ? text : null,
-        output: null,
         image: null,
         state: "done",
       });
@@ -100,7 +99,6 @@ const applyAcpTool = (transcript: Transcript, event: AgentWireEvent): Transcript
       name: event.tool ?? open.name,
       args: truncate(event.text ?? ""),
       result: result === undefined ? open.result : result,
-      output: event.output ?? open.output,
       image: event.image ? event.image : open.image,
       state: acpToolState(event.status),
     };
@@ -113,7 +111,6 @@ const applyAcpTool = (transcript: Transcript, event: AgentWireEvent): Transcript
     name: event.tool ?? "tool",
     args: truncate(event.text ?? ""),
     result: result === undefined ? null : result,
-    output: event.output ?? null,
     image: event.image ?? null,
     state: acpToolState(event.status),
   }));
@@ -186,7 +183,6 @@ export function applyWireEvent(
         name: event.tool ?? "tool",
         args: truncate(text),
         result: null,
-        output: null,
         image: null,
         state: "running",
       }));

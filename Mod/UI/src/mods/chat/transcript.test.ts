@@ -21,7 +21,6 @@ merged = applyWireEvent(merged, {
   text: "{\"limit\":16}",
   status: "Idle",
   result: "{\"residential\":1}",
-  output: "{\"output\":true}",
 });
 assert.equal(merged.lines.length, 1);
 const row = merged.lines[0];
@@ -30,7 +29,6 @@ if (row.kind === "tool") {
   assert.equal(row.name, "city_get_demand");
   assert.equal(row.args, "{\"limit\":16}");
   assert.equal(row.result, "{\"residential\":1}");
-  assert.equal(row.output, "{\"output\":true}");
   assert.equal(row.state, "done");
 }
 

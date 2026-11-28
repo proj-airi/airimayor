@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace airimayor.Agent
 {
@@ -21,8 +23,7 @@ namespace airimayor.Agent
                 CallId = state.CallId,
                 Tool = state.Title,
                 Text = state.RawInput ?? "",
-                Result = state.Content,
-                Output = state.RawOutput,
+                Result = state.Result,
                 Status = !state.Finished
                     ? AgentStatus.Working
                     : state.Failed ? AgentStatus.Error : AgentStatus.Idle,
@@ -90,6 +91,10 @@ namespace airimayor.Agent
         public bool Finished;
         public bool Failed;
 
+        private string m_RawOutputText;
+
+        public string Result => string.IsNullOrEmpty(Content) ? m_RawOutputText : Content;
+
         public static AcpToolState Apply(AcpToolState current, string callId, AcpToolPatch patch)
         {
             var next = current ?? new AcpToolState { CallId = callId };
@@ -113,6 +118,7 @@ namespace airimayor.Agent
             if (patch.HasRawOutput)
             {
                 next.RawOutput = patch.RawOutput;
+                next.m_RawOutputText = ReadRawOutputText(patch.RawOutput);
             }
             if (patch.HasStatus)
             {
@@ -120,6 +126,37 @@ namespace airimayor.Agent
                 next.Failed = patch.Failed;
             }
             return next;
+        }
+
+        private static string ReadRawOutputText(string rawOutput)
+        {
+            if (rawOutput == null) return null;
+
+            try
+            {
+                if (JsonNode.Parse(rawOutput) is not JsonObject output ||
+                    output["result"] is not JsonObject result ||
+                    result["content"] is not JsonArray content)
+                {
+                    return null;
+                }
+
+                var lines = new List<string>();
+                foreach (JsonNode node in content)
+                {
+                    if (node is JsonObject block &&
+                        block["type"] is JsonValue type && type.TryGetValue(out string kind) && kind == "text" &&
+                        block["text"] is JsonValue text && text.TryGetValue(out string value) && !string.IsNullOrEmpty(value))
+                    {
+                        lines.Add(value);
+                    }
+                }
+                return lines.Count == 0 ? null : string.Join("\n", lines);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
     }
 

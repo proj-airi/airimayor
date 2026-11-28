@@ -22,8 +22,6 @@ namespace airimayor.Agent
         public string CallId;
         /// <summary>Tool result text, when available.</summary>
         public string Result;
-        /// <summary>Raw tool output JSON, when available.</summary>
-        public string Output;
         /// <summary>UI-only image preview (data URI) for image tool results.</summary>
         public string Image;
         /// <summary>JSON array of pointed places on a player message. Absent otherwise.</summary>
@@ -49,11 +47,6 @@ namespace airimayor.Agent
             if (Result != null)
             {
                 obj["result"] = Result;
-            }
-
-            if (Output != null)
-            {
-                obj["output"] = Output;
             }
 
             if (Image != null)
