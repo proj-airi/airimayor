@@ -337,6 +337,19 @@ namespace CS2MCP
 
         private bool CheckOsmNames(bool preview)
         {
+            var service = World.GetOrCreateSystemManaged<Game.UI.NameSystem>();
+            if (!preview && m_OsmEdit.SubmittedNames != null)
+            {
+                foreach (var pair in m_OsmEdit.SubmittedNames)
+                {
+                    bool exists = service.TryGetCustomName(pair.Key, out string actual);
+                    if (pair.Value.Length == 0 ? exists : !exists || actual != pair.Value)
+                        throw new InvalidOperationException("The city name change could not be confirmed.");
+                    if (EntityManager.HasComponent<Game.UI.CustomName>(pair.Key) != exists)
+                        throw new InvalidOperationException("The city did not retain its name change.");
+                }
+                return true;
+            }
             var names = new Dictionary<Entity, string>();
             var namedEdges = new Dictionary<Entity, string>();
             var streets = new HashSet<Entity>();
@@ -375,28 +388,22 @@ namespace CS2MCP
             {
                 DynamicBuffer<AggregateElement> members = EntityManager.GetBuffer<AggregateElement>(street, true);
                 if (members.Length == 0 && !preview) return false;
+                string requestedName = names[street];
+                if (!preview && requestedName.Length > 0 && service.GetRenderedLabelName(street) == requestedName)
+                {
+                    names.Remove(street);
+                    continue;
+                }
                 foreach (AggregateElement member in members)
                 {
-                    if (!namedEdges.TryGetValue(member.m_Edge, out string intended) || intended != names[street])
+                    if (!namedEdges.TryGetValue(member.m_Edge, out string intended) || intended != requestedName)
                         throw new InvalidOperationException("The street name would also change a segment outside the edit.");
                 }
             }
-            if (preview) return true;
-            var service = World.GetOrCreateSystemManaged<Game.UI.NameSystem>();
-            if (!m_OsmEdit.NamesApplied)
-            {
-                foreach (var pair in names) service.SetCustomName(pair.Key, pair.Value);
-                m_OsmEdit.NamesApplied = true;
-                return false;
-            }
-            foreach (var pair in names)
-            {
-                bool exists = service.TryGetCustomName(pair.Key, out string actual);
-                if ((pair.Value.Length == 0 ? exists : !exists || actual != pair.Value) ||
-                    EntityManager.HasComponent<Game.UI.CustomName>(pair.Key) != exists)
-                    throw new InvalidOperationException("The city name change could not be confirmed.");
-            }
-            return true;
+            if (preview || names.Count == 0) return true;
+            foreach (var pair in names) service.SetCustomName(pair.Key, pair.Value);
+            m_OsmEdit.SubmittedNames = names;
+            return false;
         }
     }
 }

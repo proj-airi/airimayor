@@ -56,7 +56,8 @@ namespace CS2MCP
             public Func<BridgeErrorKind, string, BridgeResponse> ReadFailure;
             public Func<IReadOnlyList<(OsmBuildingPlacement Placement, Entity Entity)>, BridgeResponse> Review;
             public BridgeResponse ReviewResult;
-            public bool ReadyToRead, NamesApplied;
+            public bool ReadyToRead;
+            public Dictionary<Entity, string> SubmittedNames;
             public readonly List<OsmRoadWitness> Edges = new List<OsmRoadWitness>();
             public readonly Dictionary<Entity, (long Id, float3 Position)> Junctions = new Dictionary<Entity, (long, float3)>();
             public readonly List<(OsmBuildingPlacement Placement, Entity Entity)> Objects =
@@ -167,8 +168,8 @@ namespace CS2MCP
                     throw new InvalidOperationException(DescribeValidationBlock());
                 }
                 CaptureOsmPreview();
-                CheckOsmNames(preview: true);
                 CheckOsmAreaPreview();
+                CheckOsmNames(preview: true);
                 if (m_OsmEdit.Review != null)
                 {
                     m_OsmEdit.ReviewResult = m_OsmEdit.Review(m_OsmEdit.Objects);
