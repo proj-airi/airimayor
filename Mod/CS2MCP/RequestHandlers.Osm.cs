@@ -232,7 +232,6 @@ namespace CS2MCP
                 if (!EntityManager.Exists(entity) || !edges.MatchesIgnoreFilter(entity)) continue;
                 Entity prefab = EntityManager.GetComponentData<PrefabRef>(entity).m_Prefab;
                 TypedNetworkKinds kinds = ClassifyNetPrefab(prefab);
-                if (kinds == TypedNetworkKinds.None) kinds = OsmTransportPrefabKind(prefab);
                 if (kinds == TypedNetworkKinds.None)
                 {
                     continue;

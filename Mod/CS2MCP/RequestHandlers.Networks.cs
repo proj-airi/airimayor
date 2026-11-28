@@ -159,6 +159,9 @@ namespace CS2MCP
             {
                 return TypedNetworkKinds.None;
             }
+            TypedNetworkKinds transport = OsmTransportPrefabKind(prefabEntity);
+            if (transport != TypedNetworkKinds.None) return transport;
+
             bool isRoad = EntityManager.HasComponent<RoadData>(prefabEntity);
             bool water = false;
             bool sewage = false;
