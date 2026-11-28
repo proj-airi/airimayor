@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using Game.Net;
@@ -10,6 +13,9 @@ namespace CS2MCP
 {
     public sealed partial class RequestHandlers
     {
+        private static readonly Lazy<IntPtr> s_MapRenderingLibrary =
+            new Lazy<IntPtr>(() => LoadMapRenderingLibrary(airimayor.Mod.InstallDirectory));
+
         private BridgeResponse RenderCityMap(BridgeRequest request)
         {
             if (!TryGetOsmBounds(request, out float4 bounds, out BridgeResponse error)) return error;
@@ -25,6 +31,7 @@ namespace CS2MCP
             try
             {
                 request.CancellationToken.ThrowIfCancellationRequested();
+                _ = s_MapRenderingLibrary.Value;
                 byte[] png = CityOsmRaster.Render(map, bounds, heightfield);
                 request.CancellationToken.ThrowIfCancellationRequested();
                 var files = new Dictionary<string, byte[]> { ["map.osm"] = Encoding.UTF8.GetBytes(map.Write()) };
@@ -40,9 +47,23 @@ namespace CS2MCP
             }
             catch (Exception exception)
             {
+                airimayor.Mod.log.Warn(exception, "The city map could not be drawn.");
                 request.Complete(BridgeResponse.Error(BridgeErrorKind.Internal, "The city map could not be drawn. " + exception.Message));
             }
         }
+
+        private static IntPtr LoadMapRenderingLibrary(string installDirectory)
+        {
+            string libraryPath = Path.Combine(installDirectory, "x64", "libSkiaSharp.dll");
+            IntPtr library = LoadLibraryW(libraryPath);
+            if (library == IntPtr.Zero)
+                throw new InvalidOperationException("The installed map renderer could not be loaded.",
+                    new Win32Exception(Marshal.GetLastWin32Error()));
+            return library;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr LoadLibraryW(string fileName);
 
         private static byte[] EncodeTerrain(OsmTerrainHeightfield grid)
         {
