@@ -83,7 +83,7 @@ namespace airimayor.Agent
                 return null;
             }
             string name = ToolName(title);
-            string arguments = rawInput == null ? null : CanonicalArguments(rawInput);
+            string arguments = rawInput == null ? null : CanonicalArguments(rawInput, name);
             lock (m_Gate)
             {
                 if (m_Attached.Contains(callId))
@@ -119,6 +119,11 @@ namespace airimayor.Agent
 
         private static string ToolName(string title)
         {
+            const string mcpCityPrefix = "mcp.city.";
+            if (title != null && title.StartsWith(mcpCityPrefix, StringComparison.Ordinal))
+            {
+                return title.Substring(mcpCityPrefix.Length);
+            }
             if (title != null && title.StartsWith("city_", StringComparison.Ordinal))
             {
                 return title.Substring("city_".Length);
@@ -216,7 +221,7 @@ namespace airimayor.Agent
             return -1;
         }
 
-        private static string CanonicalArguments(string json)
+        private static string CanonicalArguments(string json, string toolName = null)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -225,6 +230,13 @@ namespace airimayor.Agent
             try
             {
                 JsonNode node = JsonNode.Parse(json);
+                if (toolName != null && node is JsonObject call &&
+                    call["server"] is JsonValue server && server.TryGetValue(out string serverName) && serverName == "city" &&
+                    call["tool"] is JsonValue tool && tool.TryGetValue(out string calledTool) && calledTool == toolName &&
+                    call["arguments"] is JsonObject arguments)
+                {
+                    node = arguments;
+                }
                 return CanonicalNode(node);
             }
             catch (JsonException)

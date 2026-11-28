@@ -34,6 +34,18 @@ namespace airimayor.Agent
         }
 
         [Fact]
+        public void Codex_city_call_pairs_preview_by_wrapped_arguments()
+        {
+            var latch = new ToolPreviewLatch(null);
+            latch.Offer("screenshot", "{\"width\":1280}", Jpeg);
+
+            string uri = latch.Claim("codex", "mcp.city.screenshot",
+                "{\"server\":\"city\",\"tool\":\"screenshot\",\"arguments\":{\"width\":1280}}");
+
+            Assert.Equal(ToolPreview.DataUri(Jpeg), uri);
+        }
+
+        [Fact]
         public void Two_calls_do_not_share_one_preview()
         {
             string seenId = null;
