@@ -247,6 +247,8 @@ namespace CS2MCP
             if (EntityManager.HasComponent<RoadData>(entity))
             {
                 RoadPrefabFacts facts = ReadRoadPrefabFacts(entity, prefabSystem);
+                var (highway, service, surface) = CityOsmRoadTags.Classify(facts.RoadClass, OsmRoadPrefabId(entity, prefabSystem));
+                string oneway = CityOsmRoadTags.PrefabDirection(EntityManager.GetComponentData<RoadData>(entity).m_Flags);
                 road = new
                 {
                     roadClass = facts.RoadClass,
@@ -254,6 +256,7 @@ namespace CS2MCP
                     carLanes = facts.CarLanes,
                     highwayRules = facts.HighwayRules,
                     zonable = facts.Zonable,
+                    osmTags = new { highway, service, surface, oneway },
                 };
             }
             return new

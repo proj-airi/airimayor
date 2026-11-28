@@ -752,7 +752,7 @@
     },
     {
       "name": "list_prefabs",
-      "description": "Browse the construction menu by asset category, service role or name. Defaults to buildings available for construction, including designs never placed in this city. Returns exact asset names, sizes, road facts and availability. Continue a page with nextOffset. Construction still depends on the site.",
+      "description": "Browse the construction menu by asset category, service role or name. Defaults to buildings available for construction, including designs never placed in this city. Returns exact asset names, sizes, road facts and availability. To draw a road, use its road.osmTags and set airimayor:prefab to its exact name. Continue a page with nextOffset. Construction still depends on the site.",
       "parameters": {
         "type": "object",
         "properties": {

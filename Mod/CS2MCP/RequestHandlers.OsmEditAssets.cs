@@ -38,7 +38,7 @@ namespace CS2MCP
                     {
                         continue;
                     }
-                    var flags = EntityManager.GetComponentData<RoadData>(prefab).m_Flags;
+                    string direction = CityOsmRoadTags.PrefabDirection(EntityManager.GetComponentData<RoadData>(prefab).m_Flags);
                     RoadPrefabFacts facts = ReadRoadPrefabFacts(prefab, prefabs);
                     var tags = CityOsmRoadTags.Classify(facts.RoadClass, OsmRoadPrefabId(prefab, prefabs));
                     assets.Add(new OsmEditRoadAsset
@@ -48,8 +48,8 @@ namespace CS2MCP
                         Highway = tags.Highway,
                         Service = tags.Service,
                         Surface = tags.Surface,
-                        OneWay = (flags & (Game.Prefabs.RoadFlags.DefaultIsForward | Game.Prefabs.RoadFlags.DefaultIsBackward)) != 0,
-                        Backward = (flags & Game.Prefabs.RoadFlags.DefaultIsBackward) != 0,
+                        OneWay = OsmOneWay(direction),
+                        Backward = direction == "-1",
                         Lanes = facts.CarLanes,
                         Speed = facts.SpeedKmh,
                         Width = NativeRoadWidthM(prefab),

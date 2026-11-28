@@ -1,4 +1,5 @@
 using CS2MCP;
+using Game.Prefabs;
 using Unity.Mathematics;
 using Xunit;
 
@@ -40,6 +41,15 @@ namespace Airimayor.Tests
             Assert.Equal(service, CityOsm.Tag(mapped, "service"));
             Assert.Equal(surface, CityOsm.Tag(mapped, "surface"));
             Assert.Equal(lanes == 0 ? null : "2", CityOsm.Tag(mapped, "lanes"));
+        }
+
+        [Theory]
+        [InlineData(RoadFlags.EnableZoning, "no")]
+        [InlineData(RoadFlags.DefaultIsForward, "yes")]
+        [InlineData(RoadFlags.DefaultIsBackward, "-1")]
+        public void Road_prefab_directions_use_authorable_osm_tags(RoadFlags flags, string oneway)
+        {
+            Assert.Equal(oneway, CityOsmRoadTags.PrefabDirection(flags));
         }
 
         [Fact]

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Game.Prefabs;
 
 namespace CS2MCP
 {
@@ -28,6 +29,12 @@ namespace CS2MCP
                 "8eb0c2c920cd0424c9a033a1e57d173f" or "b6deb8db00c63464886f17115a1354b6" => (highway, null, "gravel"),
                 _ => (highway, null, null),
             };
+        }
+
+        internal static string PrefabDirection(RoadFlags flags)
+        {
+            if ((flags & RoadFlags.DefaultIsBackward) != 0) return "-1";
+            return (flags & RoadFlags.DefaultIsForward) != 0 ? "yes" : "no";
         }
 
         internal static bool IsLinkJunction(int aggregate, int lanes, IEnumerable<(int Aggregate, int Lanes, bool Enters, bool Leaves)> neighbors)
