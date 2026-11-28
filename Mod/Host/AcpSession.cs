@@ -739,7 +739,7 @@ namespace airimayor.Host
                 if (m_Messages[index].CallId == state.CallId)
                 {
                     m_Messages[index].Tool = state.Title;
-                    m_Messages[index].Text = state.Content ?? "";
+                    m_Messages[index].Text = state.Result ?? "";
                     return;
                 }
             }
@@ -747,7 +747,7 @@ namespace airimayor.Host
             {
                 Role = "tool",
                 Tool = state.Title,
-                Text = state.Content ?? "",
+                Text = state.Result ?? "",
                 CallId = state.CallId,
             });
         }

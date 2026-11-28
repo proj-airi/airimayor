@@ -46,7 +46,6 @@ export interface AgentWireEvent {
   image?: string;
   callId?: string;
   result?: string;
-  output?: string;
   places?: unknown;
 }
 
@@ -61,7 +60,6 @@ export type ChatLine =
       name: string;
       args: string;
       result: string | null;
-      output: string | null;
       image: string | null;
       state: ToolRowState;
       callId?: string;

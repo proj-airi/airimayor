@@ -54,7 +54,7 @@ namespace airimayor.Agent
                 HasContent = true,
                 Content = "{\"residential\":1}",
                 HasRawOutput = true,
-                RawOutput = "{\"output\":\"{\\\"residential\\\":1}\"}",
+                RawOutput = """{"result":{"content":[{"type":"text","text":"The adapter output differs from direct ACP content."}]}}""",
                 HasStatus = true,
                 Finished = true,
             });
@@ -63,7 +63,6 @@ namespace airimayor.Agent
             Assert.Equal("city_get_demand", row.Tool);
             Assert.Equal("{\"limit\":16}", row.Text);
             Assert.Equal("{\"residential\":1}", row.Result);
-            Assert.Equal("{\"output\":\"{\\\"residential\\\":1}\"}", row.Output);
             Assert.Equal(AgentStatus.Idle, row.Status);
 
             using (JsonDocument document = JsonDocument.Parse(row.ToJsonString()))
@@ -73,7 +72,37 @@ namespace airimayor.Agent
                 Assert.Equal("city_get_demand", root.GetProperty("tool").GetString());
                 Assert.Equal("{\"limit\":16}", root.GetProperty("text").GetString());
                 Assert.Equal("{\"residential\":1}", root.GetProperty("result").GetString());
-                Assert.Equal("{\"output\":\"{\\\"residential\\\":1}\"}", root.GetProperty("output").GetString());
+            }
+        }
+
+        [Fact]
+        public void Codex_tool_updates_project_mcp_text_without_forwarding_raw_output()
+        {
+            const string rawOutput = """
+                {"result":{"content":[{"type":"text","text":"{}"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}],"structuredContent":null,"_meta":null},"error":null}
+                """;
+            AcpToolState state = AcpToolState.Apply(null, "call-2", new AcpToolPatch
+            {
+                HasTitle = true,
+                Title = "mcp.city.screenshot",
+                HasRawInput = true,
+                RawInput = """{"server":"city","tool":"screenshot","arguments":{"width":720}}""",
+                HasRawOutput = true,
+                RawOutput = rawOutput,
+                HasStatus = true,
+                Finished = true,
+            });
+
+            SessionUpdate row = AcpChatMap.ToolRow(state);
+            string wire = row.ToJsonString();
+            Assert.Equal("{}", row.Result);
+            Assert.Equal("mcp.city.screenshot", row.Tool);
+            Assert.Equal(state.RawInput, row.Text);
+            Assert.Equal(rawOutput, state.RawOutput);
+            Assert.DoesNotContain("iVBORw0KGgo=", wire);
+            using (JsonDocument document = JsonDocument.Parse(wire))
+            {
+                Assert.False(document.RootElement.TryGetProperty("output", out _));
             }
         }
 
