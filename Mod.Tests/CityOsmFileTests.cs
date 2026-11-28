@@ -1,4 +1,6 @@
 using Colossal.Mathematics;
+using Game.Net;
+using Game.Prefabs;
 using Unity.Entities;
 using Unity.Mathematics;
 using Xunit;
@@ -7,6 +9,50 @@ namespace CS2MCP
 {
     public sealed class CityOsmFileTests
     {
+        [Theory]
+        [InlineData(0.15f, -7.15f)]
+        [InlineData(0.9f, -6.3f)]
+        public void Roadside_platform_snaps_inside_the_buildable_area_with_footprint_clearance(float radius, float expectedX)
+        {
+            Bezier4x3 RoadSide(float x) => new Bezier4x3(new float3(x, 20, 0), new float3(x, 20, 10),
+                new float3(x, 20, 20), new float3(x, 20, 30));
+            var segment = new Segment { m_Left = RoadSide(-8f), m_Right = RoadSide(8f) };
+            var road = new NetCompositionData { m_Width = 16f };
+            var area = new NetCompositionArea
+            {
+                m_Flags = NetAreaFlags.Buildable,
+                m_Position = new float3(-6f, 0.2f, 0f),
+                m_Width = 2.4f,
+                m_SnapPosition = new float3(-6.7f, 0f, 0f),
+                m_SnapWidth = 1.2f,
+            };
+
+            var snap = CityOsmInfrastructure.SnapCurbArea(new float3(-8f, float.NaN, 15f), segment, road, area, radius);
+            Assert.True(snap.HasValue);
+            Assert.Equal(expectedX, snap.Value.Position.x, 3);
+            Assert.Equal(20.2f, snap.Value.Position.y, 3);
+            Assert.Equal(15f, snap.Value.Position.z, 3);
+            Assert.Null(CityOsmInfrastructure.SnapCurbArea(new float3(-8f, float.NaN, 15f), segment, road, area, 1.3f));
+
+            area.m_Flags |= NetAreaFlags.Invert;
+            var inverted = CityOsmInfrastructure.SnapCurbArea(new float3(-8f, float.NaN, 15f), segment, road, area, radius);
+            Assert.True(inverted.HasValue);
+            Assert.Equal(-1f, math.dot(math.forward(snap.Value.Rotation), math.forward(inverted.Value.Rotation)), 3);
+        }
+
+        [Theory]
+        [InlineData(0.01f, -0.6f, 0f, true)]
+        [InlineData(0.75f, -0.6f, 0f, false)]
+        [InlineData(0.01f, -0.6f, math.PI, false)]
+        [InlineData(0.01f, -2f, 0f, false)]
+        public void Platform_preview_preserves_its_side_and_position_along_the_road(float along, float across, float yaw, bool accepted)
+        {
+            var requested = new float3(0f, float.NaN, 7f);
+            var native = new float3(along, 450f, across);
+            Assert.Equal(accepted, CityOsmInfrastructure.MatchesCurbSnap(requested, float3.zero, quaternion.identity,
+                native, quaternion.RotateY(yaw)));
+        }
+
         [Fact]
         public void Underground_utilities_select_a_matching_native_prefab_with_buried_depth()
         {

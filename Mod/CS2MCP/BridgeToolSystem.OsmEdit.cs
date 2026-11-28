@@ -35,6 +35,7 @@ namespace CS2MCP
         public long WayId;
         public Entity Original, Prefab, AttachParent, UpgradeOwner;
         public float3 Position;
+        public float3? CurbRequest;
         public quaternion Rotation;
         public string Name;
     }

@@ -42,6 +42,7 @@ namespace CS2MCP
             {
                 var edgeStarts = edges.ToLookup(entity => PreviewLocation(entity, EntityManager.GetComponentData<Curve>(entity).m_Bezier.a));
                 var objectPositions = objects.ToLookup(entity => PreviewLocation(entity, EntityManager.GetComponentData<Transform>(entity).m_Position));
+                var objectsByPrefab = objects.ToLookup(entity => EntityManager.GetComponentData<PrefabRef>(entity).m_Prefab);
                 foreach (Entity edge in edges) CheckOsmDeletion(edge, allowedRemovals, deleted);
                 foreach (Entity obj in objects)
                 {
@@ -71,17 +72,27 @@ namespace CS2MCP
                 foreach (OsmBuildingPlacement obj in m_OsmEdit.Buildings)
                 {
                     Entity found = Entity.Null;
-                    foreach (Entity candidate in NearbyPreviews(objectPositions, obj.Prefab, obj.Position))
+                    var candidates = obj.CurbRequest.HasValue
+                        ? objectsByPrefab[obj.Prefab] : NearbyPreviews(objectPositions, obj.Prefab, obj.Position);
+                    foreach (Entity candidate in candidates)
                     {
                         Temp temp = EntityManager.GetComponentData<Temp>(candidate);
                         if (temp.m_Original != obj.Original || (temp.m_Flags & (TempFlags.Cancel | TempFlags.Delete)) != 0 ||
-                            !MatchesOsmObject(obj, candidate) || used.Contains(candidate)) continue;
+                            used.Contains(candidate) || !MatchesOsmObject(obj, candidate, preview: true)) continue;
                         if (found != Entity.Null) throw new InvalidOperationException("Ambiguous object preview for OSM feature " + obj.WayId + ".");
                         found = candidate;
                     }
                     if (found == Entity.Null) throw new InvalidOperationException("Missing placement or attachment for OSM feature " + obj.WayId + ".");
                     used.Add(found);
-                    m_OsmEdit.Objects.Add((obj, obj.Original == Entity.Null ? found : obj.Original));
+                    OsmBuildingPlacement accepted = obj;
+                    if (obj.CurbRequest.HasValue)
+                    {
+                        Transform pose = EntityManager.GetComponentData<Transform>(found);
+                        CityOsmEdit.RequireInside(obj.WayId, pose.m_Position, m_OsmEdit.Bounds);
+                        accepted.Position = pose.m_Position;
+                        accepted.Rotation = pose.m_Rotation;
+                    }
+                    m_OsmEdit.Objects.Add((accepted, obj.Original == Entity.Null ? found : obj.Original));
                 }
             }
         }
@@ -212,18 +223,22 @@ namespace CS2MCP
                 ? temp.m_Original : entity;
         }
 
-        private bool MatchesOsmObject(OsmBuildingPlacement obj, Entity entity)
+        private bool MatchesOsmObject(OsmBuildingPlacement obj, Entity entity, bool preview = false)
         {
             if (EntityManager.GetComponentData<PrefabRef>(entity).m_Prefab != obj.Prefab) return false;
             if (obj.UpgradeOwner != Entity.Null)
                 return MatchesOsmFacilityUpgrade(obj, entity);
+            if (obj.AttachParent != Entity.Null && (!EntityManager.HasComponent<Game.Objects.Attached>(entity) ||
+                OsmAppliedIdentity(EntityManager.GetComponentData<Game.Objects.Attached>(entity).m_Parent) != obj.AttachParent))
+                return false;
+
             Transform transform = EntityManager.GetComponentData<Transform>(entity);
-            if (math.distance(obj.Position.xz, transform.m_Position.xz) > 0.5f ||
-                (math.isfinite(obj.Position.y) && math.abs(obj.Position.y - transform.m_Position.y) > 1f) ||
-                math.abs(math.dot(obj.Rotation.value, transform.m_Rotation.value)) < 0.9999f) return false;
-            if (obj.AttachParent == Entity.Null) return true;
-            return EntityManager.HasComponent<Game.Objects.Attached>(entity) &&
-                OsmAppliedIdentity(EntityManager.GetComponentData<Game.Objects.Attached>(entity).m_Parent) == obj.AttachParent;
+            if (preview && obj.CurbRequest is float3 requested)
+                return CityOsmInfrastructure.MatchesCurbSnap(requested, obj.Position, obj.Rotation, transform.m_Position, transform.m_Rotation);
+
+            return math.distance(obj.Position.xz, transform.m_Position.xz) <= 0.5f &&
+                (!math.isfinite(obj.Position.y) || math.abs(obj.Position.y - transform.m_Position.y) <= 1f) &&
+                math.abs(math.dot(obj.Rotation.value, transform.m_Rotation.value)) >= 0.9999f;
         }
 
         private bool MatchesOsmFacilityUpgrade(OsmBuildingPlacement placement, Entity entity)

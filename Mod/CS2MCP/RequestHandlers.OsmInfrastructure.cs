@@ -141,34 +141,44 @@ namespace CS2MCP
 
         private void FindOsmStopCurb(float3 point, OsmDocument original, OsmDocument edited, ref OsmBuildingPlacement placement)
         {
-            const float curbSnapMeters = 8f;
-            float closest = curbSnapMeters;
-            float3 outward = default;
+            float closest = CityOsmInfrastructure.CurbSnapMeters;
+            var prefabGeometry = EntityManager.GetComponentData<ObjectGeometryData>(placement.Prefab);
+            float offsetY = EntityManager.GetComponentData<PlaceableObjectData>(placement.Prefab).m_PlacementOffset.y;
+            bool standing = (prefabGeometry.m_Flags & Game.Objects.GeometryFlags.Standing) != 0;
+            float radius = standing ? prefabGeometry.m_LegSize.z * 0.5f + prefabGeometry.m_LegOffset.y
+                : prefabGeometry.m_Size.z * 0.5f;
             foreach (OsmWay way in original.Ways.Values)
             {
                 if (!way.Tags.ContainsKey("highway") || !edited.Ways.ContainsKey(way.Id)) continue;
                 Entity edge = OsmOriginal(way);
                 if (!EntityManager.HasComponent<EdgeGeometry>(edge) || !AcceptsOsmStop(edge, placement.Prefab)) continue;
+                Entity composition = EntityManager.GetComponentData<Composition>(edge).m_Edge;
+                if (!EntityManager.HasBuffer<NetCompositionArea>(composition)) continue;
+                var road = EntityManager.GetComponentData<NetCompositionData>(composition);
+                float clearance = standing && prefabGeometry.m_LegSize.y <= road.m_HeightRange.max
+                    ? math.max(radius, prefabGeometry.m_Size.z * 0.5f) : radius;
                 EdgeGeometry geometry = EntityManager.GetComponentData<EdgeGeometry>(edge);
+                var areas = EntityManager.GetBuffer<NetCompositionArea>(composition, true);
                 foreach (Segment segment in new[] { geometry.m_Start, geometry.m_End })
                 {
-                    foreach (bool left in new[] { true, false })
+                    foreach (NetCompositionArea area in areas)
                     {
-                        Bezier4x3 side = left ? segment.m_Left : segment.m_Right;
-                        MathUtils.Distance(side.xz, point.xz, out float t);
-                        float3 curb = MathUtils.Position(side, t);
-                        float distance = math.isfinite(point.y) ? math.distance(point, curb) : math.distance(point.xz, curb.xz);
+                        var snap = CityOsmInfrastructure.SnapCurbArea(point, segment, road, area, clearance);
+                        if (!snap.HasValue) continue;
+                        var (position, rotation) = snap.Value;
+                        position.y += offsetY;
+                        float distance = CityOsmInfrastructure.CurbDistance(point, position);
                         if (distance > closest || (distance == closest && placement.AttachParent != Entity.Null)) continue;
                         closest = distance;
                         placement.AttachParent = edge;
-                        placement.Position = curb;
-                        outward = curb - MathUtils.Position(left ? segment.m_Right : segment.m_Left, t);
+                        placement.CurbRequest = point;
+                        placement.Position = position;
+                        placement.Rotation = rotation;
                     }
                 }
             }
             if (placement.AttachParent == Entity.Null)
-                throw new FormatException($"Stop {placement.WayId} needs a mapped road curb within {curbSnapMeters} meters.");
-            placement.Rotation = quaternion.RotateY(math.atan2(outward.x, outward.z));
+                throw new FormatException($"Stop {placement.WayId} needs a mapped road curb within {CityOsmInfrastructure.CurbSnapMeters} meters.");
         }
 
         private bool AcceptsOsmStop(Entity edge, Entity prefab)

@@ -1,11 +1,60 @@
 using System;
 using Colossal.Mathematics;
+using Game.Net;
+using Game.Prefabs;
 using Unity.Entities;
+using Unity.Mathematics;
 
 namespace CS2MCP
 {
     internal static class CityOsmInfrastructure
     {
+        internal const float CurbSnapMeters = 8f;
+
+        internal static (float3 Position, quaternion Rotation)? SnapCurbArea(float3 requested, Segment segment,
+            NetCompositionData road, NetCompositionArea area, float radius)
+        {
+            if ((area.m_Flags & NetAreaFlags.Buildable) == 0 || radius >= area.m_Width * 0.51f)
+                return null;
+
+            Bezier4x3 curb = MathUtils.Lerp(segment.m_Left, segment.m_Right, 0.5f + area.m_Position.x / road.m_Width);
+            MathUtils.Distance(curb.xz, requested.xz, out float t);
+            float3 position = MathUtils.Position(curb, t);
+            float2 snap = MathUtils.Position(MathUtils.Lerp(segment.m_Left, segment.m_Right,
+                0.5f + area.m_SnapPosition.x / road.m_Width), t).xz;
+            float margin = math.max(0f, math.min(area.m_Width * 0.5f,
+                math.abs(area.m_SnapPosition.x - area.m_Position.x) + area.m_SnapWidth * 0.5f) - radius);
+            position.xz += MathUtils.ClampLength(snap - position.xz, margin);
+            position.xz += MathUtils.ClampLength(requested.xz - position.xz, math.max(0f, area.m_SnapWidth * 0.5f - radius));
+            position.y += area.m_Position.y;
+
+            float2 forward = MathUtils.Left(math.normalizesafe(MathUtils.Tangent(curb, t).xz));
+            if ((area.m_Flags & NetAreaFlags.Median) != 0)
+            {
+                var raised = (road.m_Flags.m_Left ^ road.m_Flags.m_Right) & CompositionFlags.Side.Raised;
+                float2 center = MathUtils.Position(MathUtils.Lerp(segment.m_Left, segment.m_Right, 0.5f), t).xz;
+                bool invert = raised != 0 ? (road.m_Flags.m_Left & CompositionFlags.Side.Raised) != 0
+                    : math.dot(center - requested.xz, forward) < 0f;
+                if (invert) forward = -forward;
+            }
+            else if ((area.m_Flags & NetAreaFlags.Invert) != 0)
+            {
+                forward = -forward;
+            }
+            return (position, quaternion.RotateY(math.atan2(forward.x, forward.y)));
+        }
+
+        internal static float CurbDistance(float3 requested, float3 actual) =>
+            math.isfinite(requested.y) ? math.distance(requested, actual) : math.distance(requested.xz, actual.xz);
+
+        internal static bool MatchesCurbSnap(float3 requested, float3 curb, quaternion facing, float3 actual, quaternion rotation)
+        {
+            float2 forward = math.forward(facing).xz;
+            return CurbDistance(requested, actual) <= CurbSnapMeters &&
+                math.abs(math.dot(actual.xz - curb.xz, MathUtils.Right(forward))) <= 0.5f &&
+                math.dot(forward, math.forward(rotation).xz) > 0f;
+        }
+
         public static Entity BuriedUtility(Entity selected, TypedNetworkKinds wanted,
             Func<Entity, (TypedNetworkKinds Kinds, Entity Underground, Bounds1 Range)> inspect)
         {
