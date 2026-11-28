@@ -2,7 +2,7 @@ import { Icon } from "@iconify/react";
 import checkCircleBoldDuotone from "@iconify-icons/solar/check-circle-bold-duotone";
 import clockCircleBoldDuotone from "@iconify-icons/solar/clock-circle-bold-duotone";
 import playCircleBoldDuotone from "@iconify-icons/solar/play-circle-bold-duotone";
-import type { PlanEntry, PlanStatus } from "./chat-types";
+import type { PlanEntry, PlanPriority, PlanStatus } from "./chat-types";
 import { useChatText } from "./locale";
 import styles from "./chat.module.scss";
 
@@ -32,6 +32,11 @@ export const PlanStrip = ({ plan }: { plan: PlanEntry[] | null }) => {
     in_progress: text("Plan.InProgress", "In progress"),
     completed: text("Plan.Completed", "Completed"),
   };
+  const priorityLabel: Record<PlanPriority, string> = {
+    high: text("Plan.PriorityHigh", "High priority"),
+    medium: text("Plan.PriorityMedium", "Medium priority"),
+    low: text("Plan.PriorityLow", "Low priority"),
+  };
   return (
     <div className={styles.planStrip}>
       {plan.map((entry, index) => (
@@ -40,6 +45,7 @@ export const PlanStrip = ({ plan }: { plan: PlanEntry[] | null }) => {
             <Icon icon={statusIcon[entry.status]} />
           </span>
           <div className={styles.planContent}>{entry.content}</div>
+          <span className={styles.planPriority}>{priorityLabel[entry.priority]}</span>
         </div>
       ))}
     </div>
