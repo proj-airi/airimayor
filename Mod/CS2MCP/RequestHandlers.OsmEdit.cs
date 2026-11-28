@@ -33,7 +33,7 @@ namespace CS2MCP
             }
 
             CityOsmGeometry current = CityOsm.Import(before);
-            CityOsmGeometry target = CityOsm.Import(after);
+            CityOsmGeometry target = CityOsm.Import(after, before);
             List<CityOsmEditItem> changes = CityOsmEdit.Changes(current, target, bounds);
             if (changes.Count == 0)
             {

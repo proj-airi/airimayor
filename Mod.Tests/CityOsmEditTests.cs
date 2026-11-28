@@ -95,6 +95,46 @@ namespace CS2MCP
         }
 
         [Fact]
+        public void A_new_cubic_road_uses_the_authored_handles_and_resolved_endpoint_heights()
+        {
+            var document = new OsmDocument();
+            AddNode(document, -1, 0, 0);
+            AddNode(document, -2, 40, 40);
+            AddRoad(document, -3, -1, -2);
+            document.Ways[-3].Tags["airimayor:curve"] = "0,0,0,22,0,0,40,0,18,40,0,40";
+
+            CityOsmGeometry city = CityOsm.Import(document);
+            city.MoveNode(-1, new float3(0, 100, 0));
+            city.MoveNode(-2, new float3(40, 104, 40));
+
+            CityOsmSection section = Assert.Single(Assert.Single(city.Roads).Sections);
+            Assert.Equal(-1, section.StartNode);
+            Assert.Equal(-2, section.EndNode);
+            RoadPath curve = Assert.Single(section.Curves);
+            Assert.Equal(new float3(22, 100, 0), curve.B);
+            Assert.Equal(new float3(40, 104, 18), curve.C);
+        }
+
+        [Fact]
+        public void Replacing_the_controls_of_an_existing_road_uses_the_new_cubic()
+        {
+            var original = new OsmDocument();
+            AddNode(original, 1, 0, 0);
+            AddNode(original, 2, 40, 40);
+            AddRoad(original, 3, 1, 2);
+            original.Ways[3].Tags["airimayor:curve"] = "0,0,0,13,0,13,27,0,27,40,0,40";
+            original.Ways[3].Tags["airimayor:ends"] = "0,0,0,40,0,40";
+            var edited = original.Copy();
+            edited.Ways[3].Tags["airimayor:curve"] = "0,0,0,22,0,0,40,0,18,40,0,40";
+
+            CityOsmGeometry target = CityOsm.Import(edited, original);
+            var changes = CityOsmEdit.Changes(CityOsm.Import(original), target, Bounds);
+
+            Assert.Equal(3, Assert.Single(changes).Edited.Id);
+            Assert.Equal(new float3(22, 0, 0), Assert.Single(Assert.Single(target.Roads).Sections[0].Curves).B);
+        }
+
+        [Fact]
         public void A_new_road_cannot_treat_an_unchanged_curb_stop_as_a_road_junction()
         {
             var original = new OsmDocument();

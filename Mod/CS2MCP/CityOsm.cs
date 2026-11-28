@@ -89,15 +89,17 @@ namespace CS2MCP
     internal sealed class CityOsmGeometry
     {
         internal readonly OsmDocument Document;
+        private readonly OsmDocument m_Baseline;
         private readonly Dictionary<long, float3> m_Positions;
         private readonly List<CityOsmRoad> m_Roads = new List<CityOsmRoad>();
         private readonly List<CityOsmBuilding> m_Buildings = new List<CityOsmBuilding>();
         private readonly List<string> m_Unprojected = new List<string>();
         private bool m_Dirty = true;
 
-        internal CityOsmGeometry(OsmDocument document)
+        internal CityOsmGeometry(OsmDocument document, OsmDocument baseline)
         {
             Document = document.Copy();
+            m_Baseline = baseline;
             m_Positions = document.Nodes.Values.ToDictionary(node => node.Id, CityOsm.Position);
             Refresh();
         }
@@ -144,7 +146,7 @@ namespace CS2MCP
             m_Roads.Clear();
             m_Buildings.Clear();
             m_Unprojected.Clear();
-            CityOsm.ProjectWays(Document, m_Positions, m_Roads, m_Buildings, m_Unprojected);
+            CityOsm.ProjectWays(Document, m_Baseline, m_Positions, m_Roads, m_Buildings, m_Unprojected);
             m_Dirty = false;
         }
     }
@@ -156,7 +158,7 @@ namespace CS2MCP
         private const float EditorPrecision = 0.012f;
         private const string EntityTag = "airimayor:entity";
         private const string PrefabTag = "airimayor:prefab";
-        private const string CurveTag = "airimayor:curve";
+        internal const string CurveTag = "airimayor:curve";
         private const string PoseTag = "airimayor:pose";
         private const string EndsTag = "airimayor:ends";
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -256,10 +258,10 @@ namespace CS2MCP
 
         internal static bool BuildingHasAmenityTag(string building) => building == "school" || building == "fire_station";
 
-        public static CityOsmGeometry Import(OsmDocument document)
+        public static CityOsmGeometry Import(OsmDocument document, OsmDocument baseline = null)
         {
             document.Validate();
-            return new CityOsmGeometry(document);
+            return new CityOsmGeometry(document, baseline);
         }
 
         public static OsmDocument Export(CityOsmGeometry city)
@@ -293,7 +295,7 @@ namespace CS2MCP
             return result;
         }
 
-        internal static void ProjectWays(OsmDocument document, IReadOnlyDictionary<long, float3> positions,
+        internal static void ProjectWays(OsmDocument document, OsmDocument baseline, IReadOnlyDictionary<long, float3> positions,
             List<CityOsmRoad> roads, List<CityOsmBuilding> buildings, List<string> unprojected)
         {
             var seen = new HashSet<long>();
@@ -316,7 +318,12 @@ namespace CS2MCP
             {
                 if (IsLinearWay(way))
                 {
-                    roads.Add(ReadRoad(positions, way, junctions));
+                    OsmWay original = null;
+                    baseline?.Ways.TryGetValue(way.Id, out original);
+                    string curve = Tag(way, CurveTag);
+                    bool authored = IsRoad(way) && curve != null &&
+                        (baseline == null ? !way.Tags.ContainsKey(EndsTag) : curve != Tag(original, CurveTag));
+                    roads.Add(ReadRoad(positions, way, junctions, authored));
                 }
                 else if (way.Tags.TryGetValue("building", out string kind) && kind != "no"
                     && way.NodeIds.Count >= 4 && way.NodeIds[0] == way.NodeIds[way.NodeIds.Count - 1])
@@ -342,7 +349,8 @@ namespace CS2MCP
 
         internal static bool IsPlatform(OsmNode node) => Tag(node, "public_transport") == "platform" || Tag(node, "highway") == "bus_stop";
 
-        private static CityOsmRoad ReadRoad(IReadOnlyDictionary<long, float3> positions, OsmWay way, HashSet<long> junctions)
+        private static CityOsmRoad ReadRoad(IReadOnlyDictionary<long, float3> positions, OsmWay way, HashSet<long> junctions,
+            bool authored)
         {
             var road = new CityOsmRoad
             {
@@ -356,7 +364,17 @@ namespace CS2MCP
                 Layer = Tag(way, "layer"),
             };
             float3[] points = way.NodeIds.Select(id => positions[id]).ToArray();
-            bool unchanged = MatchesNativeCurve(way, points, out RoadPath native);
+            RoadPath native;
+            bool hasCurve;
+            if (authored)
+            {
+                native = ReadAuthoredCurve(way, points);
+                hasCurve = true;
+            }
+            else
+            {
+                hasCurve = MatchesNativeCurve(way, points, out native);
+            }
             int start = 0;
             int last = points.Length - 1;
             for (int i = 1; i <= last; i++)
@@ -366,7 +384,7 @@ namespace CS2MCP
                     continue;
                 }
                 var section = new CityOsmSection { StartNode = way.NodeIds[start], EndNode = way.NodeIds[i] };
-                if (unchanged)
+                if (hasCurve)
                 {
                     section.Curves.Add(Slice(native, start / (float)last, i / (float)last));
                 }
@@ -383,6 +401,30 @@ namespace CS2MCP
             return road;
         }
 
+        private static RoadPath ReadAuthoredCurve(OsmWay way, float3[] points)
+        {
+            if (points.Length != 2)
+                throw new FormatException($"Way {way.Id} needs exactly two endpoint nodes when writing {CurveTag}.");
+            RoadPath course = ParseCurve(way.Tags[CurveTag]);
+            float3 start = points[0];
+            float3 end = points[1];
+            if (math.distance(start.xz, course.A.xz) > EditorPrecision || math.distance(end.xz, course.D.xz) > EditorPrecision)
+                throw new FormatException($"Way {way.Id} needs curve endpoints at its OSM nodes.");
+            if (!math.isfinite(start.y)) start.y = course.A.y;
+            if (!math.isfinite(end.y)) end.y = course.D.y;
+            float3 first = course.B;
+            float3 second = course.C;
+            first.y += start.y - course.A.y;
+            second.y += end.y - course.D.y;
+            return new RoadPath(start, first, second, end);
+        }
+
+        private static RoadPath ParseCurve(string raw)
+        {
+            float[] data = Unpack(raw, 12, CurveTag);
+            return new RoadPath(Vector(data, 0), Vector(data, 3), Vector(data, 6), Vector(data, 9));
+        }
+
         private static bool MatchesNativeCurve(OsmWay way, float3[] points, out RoadPath curve)
         {
             curve = default;
@@ -390,8 +432,7 @@ namespace CS2MCP
             {
                 return false;
             }
-            float[] data = Unpack(raw, 12, CurveTag);
-            curve = new RoadPath(Vector(data, 0), Vector(data, 3), Vector(data, 6), Vector(data, 9));
+            curve = ParseCurve(raw);
             int last = points.Length - 1;
             if (last != SampleCount(curve))
             {
