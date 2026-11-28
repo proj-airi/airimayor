@@ -56,7 +56,7 @@ namespace CS2MCP
             public Func<BridgeErrorKind, string, BridgeResponse> ReadFailure;
             public Func<IReadOnlyList<(OsmBuildingPlacement Placement, Entity Entity)>, BridgeResponse> Review;
             public BridgeResponse ReviewResult;
-            public bool NamesApplied;
+            public bool ReadyToRead, NamesApplied;
             public readonly List<OsmRoadWitness> Edges = new List<OsmRoadWitness>();
             public readonly Dictionary<Entity, (long Id, float3 Position)> Junctions = new Dictionary<Entity, (long, float3)>();
             public readonly List<(OsmBuildingPlacement Placement, Entity Entity)> Objects =
@@ -125,17 +125,7 @@ namespace CS2MCP
                 if (m_Stage == Stage.Readback)
                 {
                     applyMode = ApplyMode.None;
-                    if (m_OsmEdit.CityLoad != BridgeSystem.Instance.CityLoadId)
-                        throw new InvalidOperationException("Another city was loaded before the district could be checked.");
-                    VerifyAppliedOsmEdit();
-                    if (!AppliedOsmFacilityUpgradesMatch()) return;
-                    if (!AppliedOsmAreasMatch()) return;
-                    if (!VerifyOsmTransitResult(m_OsmEdit.Routes)) return;
-                    if (!CheckOsmNames(preview: false)) return;
-                    BridgeResponse result = m_OsmEdit.Readback(AppliedOsmEntities());
-                    if (result == null) return;
-                    CompletePending(result);
-                    Deactivate();
+                    m_OsmEdit.ReadyToRead = true;
                     return;
                 }
                 if (m_PendingRequest.CancellationToken.IsCancellationRequested)
@@ -200,6 +190,27 @@ namespace CS2MCP
                 applyMode = submitted ? ApplyMode.None : ApplyMode.Clear;
                 m_Stage = Stage.Finish;
             }
+        }
+
+        internal void FinishOsmEdit()
+        {
+            if (m_Stage != Stage.Readback || m_OsmEdit?.ReadyToRead != true) return;
+            try
+            {
+                if (m_OsmEdit.CityLoad != BridgeSystem.Instance.CityLoadId)
+                    throw new InvalidOperationException("Another city was loaded before the district could be checked.");
+                VerifyAppliedOsmEdit();
+                if (!AppliedOsmFacilityUpgradesMatch() || !AppliedOsmAreasMatch() ||
+                    !VerifyOsmTransitResult(m_OsmEdit.Routes) || !CheckOsmNames(preview: false)) return;
+                BridgeResponse result = m_OsmEdit.Readback(AppliedOsmEntities());
+                if (result == null) return;
+                CompletePending(result);
+            }
+            catch (Exception exception)
+            {
+                CompletePending(OsmFailure(BridgeErrorKind.Conflict, "The city received the edit. Read the district again before editing. " + exception.Message));
+            }
+            Deactivate();
         }
 
         private BridgeResponse OsmFailure(BridgeErrorKind kind, string message)

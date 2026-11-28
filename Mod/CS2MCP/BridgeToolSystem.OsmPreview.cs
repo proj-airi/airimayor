@@ -346,6 +346,8 @@ namespace CS2MCP
             }
             foreach (var boundary in m_OsmEdit.Areas.Boundaries)
                 if (!boundary.Remove && boundary.Name != null) names.Add(boundary.Realized, boundary.Name);
+            foreach (var route in m_OsmEdit.Routes)
+                if (!route.Remove && route.Name != null) names.Add(route.Realized, route.Name);
             foreach (OsmRoadWitness item in m_OsmEdit.Edges)
             {
                 if (item.Name == null) continue;
@@ -385,11 +387,13 @@ namespace CS2MCP
             {
                 foreach (var pair in names) service.SetCustomName(pair.Key, pair.Value);
                 m_OsmEdit.NamesApplied = true;
+                return false;
             }
             foreach (var pair in names)
             {
                 bool exists = service.TryGetCustomName(pair.Key, out string actual);
-                if (pair.Value.Length == 0 ? exists : !exists || actual != pair.Value)
+                if ((pair.Value.Length == 0 ? exists : !exists || actual != pair.Value) ||
+                    EntityManager.HasComponent<Game.UI.CustomName>(pair.Key) != exists)
                     throw new InvalidOperationException("The city name change could not be confirmed.");
             }
             return true;

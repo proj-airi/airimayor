@@ -20,7 +20,7 @@ namespace CS2MCP
         public Entity[] Stops = Array.Empty<Entity>();
         public float4 Bounds;
         public string Name;
-        public bool Remove, NameApplied;
+        public bool Remove;
     }
 
     internal static class OsmTransitPath
@@ -151,16 +151,6 @@ namespace CS2MCP
                     continue;
                 }
                 if (!IsAppliedOsmFeature(item.Realized) || !OsmTransitPathReady(item, item.Realized)) return false;
-                if (item.Name == null) continue;
-                var names = World.GetOrCreateSystemManaged<Game.UI.NameSystem>();
-                if (!item.NameApplied)
-                {
-                    names.SetCustomName(item.Realized, item.Name);
-                    item.NameApplied = true;
-                }
-                bool named = names.TryGetCustomName(item.Realized, out string actual);
-                if (item.Name.Length == 0 ? named : !named || actual != item.Name)
-                    throw new InvalidOperationException($"Passenger route {item.RelationId} did not retain its name.");
             }
             return true;
         }

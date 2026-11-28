@@ -124,18 +124,21 @@ namespace CS2MCP
             {
                 SimulationHasTickedSinceLoad = true;
             }
-            if (m_AsyncRequest != null && m_AsyncRequest.CompletionTask.IsCompleted)
+            if (m_AsyncRequest != null && !m_AsyncRequest.CompletionTask.IsCompleted)
             {
-                m_AsyncRequest = null;
+                var tool = World.GetOrCreateSystemManaged<BridgeToolSystem>();
+                tool.FinishOsmEdit();
+                if (!m_AsyncRequest.CompletionTask.IsCompleted &&
+                    (DateTime.UtcNow - m_AsyncStartedUtc).TotalSeconds > AsyncOperationTimeoutSeconds)
+                {
+                    AgentTimeline.Warn("bridge", "aborting stuck bridge tool operation after " +
+                                 AsyncOperationTimeoutSeconds + "s");
+                    tool.AbortStuckOperation();
+                    m_AsyncRequest = null;
+                }
             }
-            if (m_AsyncRequest != null &&
-                !m_AsyncRequest.CompletionTask.IsCompleted &&
-                (DateTime.UtcNow - m_AsyncStartedUtc).TotalSeconds > AsyncOperationTimeoutSeconds)
+            if (m_AsyncRequest?.CompletionTask.IsCompleted == true)
             {
-                AgentTimeline.Warn("bridge", "aborting stuck bridge tool operation after " +
-                             AsyncOperationTimeoutSeconds + "s");
-                BridgeToolSystem tool = World.GetOrCreateSystemManaged<BridgeToolSystem>();
-                tool.AbortStuckOperation();
                 m_AsyncRequest = null;
             }
             if (AutoPauseTargetFrame != 0)
