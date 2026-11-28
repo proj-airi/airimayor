@@ -371,7 +371,7 @@ namespace CS2MCP
         {
             return EntityManager.HasComponent<NetGeometryData>(prefab) && EntityManager.HasComponent<PlaceableNetData>(prefab)
                 && (EntityManager.GetComponentData<PlaceableNetData>(prefab).m_PlacementFlags
-                    & (Game.Net.PlacementFlags.UpgradeOnly | Game.Net.PlacementFlags.IsUpgrade)) == 0;
+                    & Game.Net.PlacementFlags.UpgradeOnly) == 0;
         }
 
         private bool IsIndependentBuildingPrefab(Entity prefabEntity)
