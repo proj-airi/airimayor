@@ -395,7 +395,9 @@ namespace CS2MCP
             {
                 foreach (Entity other in buildings)
                 {
-                    if (other == building || IsAreaOwnedBy(other, building))
+                    if (other == building || IsAreaOwnedBy(other, building)
+                        || (EntityManager.HasComponent<Attached>(other)
+                            && EntityManager.GetComponentData<Attached>(other).m_Parent == building))
                     {
                         continue;
                     }
