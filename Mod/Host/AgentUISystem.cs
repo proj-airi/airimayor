@@ -282,6 +282,7 @@ namespace airimayor.Host
                 agentEvent.Kind == "error" ||
                 agentEvent.Kind == "turn" ||
                 agentEvent.Kind == "tool" ||
+                agentEvent.Kind == "city_receipt" ||
                 agentEvent.Kind == "delta" ||
                 agentEvent.Kind == "plan")
             {

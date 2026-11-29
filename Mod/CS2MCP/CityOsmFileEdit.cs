@@ -129,7 +129,7 @@ namespace CS2MCP
             return result;
         }
 
-        private static bool SameDraftFeature(OsmElement original, OsmElement edited)
+        internal static bool SameDraftFeature(OsmElement original, OsmElement edited)
         {
             if (original is OsmNode before && edited is OsmNode after)
                 return CityOsmEdit.SameNodePosition(before, after) && SameTags(before, after, "ele");

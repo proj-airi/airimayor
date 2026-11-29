@@ -119,6 +119,29 @@ namespace airimayor.Host
             Emit(new ChatUpdate { Kind = "user", Text = shown, Places = placesJson });
         }
 
+        public void CityFileReceipt(string receiptId, string status, string text)
+        {
+            var receipt = new CityFileReceiptMessage(receiptId, status, text);
+            ChatUpdate update = receipt.ToUpdate();
+            lock (m_Lock)
+            {
+                if (m_Disposed) return;
+                SnapshotMessage row = m_Messages.FindLast(message =>
+                    message.Role == CityFileReceiptMessage.Kind && message.CallId == receipt.Id);
+                if (row == null)
+                {
+                    row = new SnapshotMessage { Role = CityFileReceiptMessage.Kind, CallId = receipt.Id };
+                    m_Messages.Add(row);
+                }
+                row.Text = update.Text;
+                row.Status = update.Status.ToString();
+            }
+            m_Record.Record("city.file.receipt", receipt.TraceData());
+            Emit(update);
+            if (receipt.IsTerminal)
+                QueueReport(new Input(receipt.ModelText, CityFileReceiptMessage.Kind, receipt.Id));
+        }
+
         public void Cancel()
         {
             if (m_Disposed)
@@ -147,6 +170,11 @@ namespace airimayor.Host
                         ["text"] = message.Text ?? "",
                         ["tool"] = message.Tool,
                     };
+                    if (message.Role == CityFileReceiptMessage.Kind)
+                    {
+                        entry["callId"] = message.CallId;
+                        entry["status"] = message.Status;
+                    }
                     if (!string.IsNullOrEmpty(message.Places))
                     {
                         JsonNode places = JsonNode.Parse(message.Places);
@@ -435,7 +463,7 @@ namespace airimayor.Host
                 m_Turn = new CancellationTokenSource();
                 Status = AgentStatus.Thinking;
                 Emit(new ChatUpdate { Kind = "status", Status = AgentStatus.Thinking });
-                Stopwatch turnTimer = BeginTurn(input.Text);
+                Stopwatch turnTimer = BeginTurn(input.Origin == CityFileReceiptMessage.Kind ? null : input.Text);
                 PromptResponse response;
                 try
                 {
@@ -505,13 +533,11 @@ namespace airimayor.Host
             return reason.ToString();
         }
 
-        private void DeliverReport(string text)
+        private void DeliverReport(string text) => QueueReport(new Input(text ?? "", "background"));
+
+        private void QueueReport(Input input)
         {
-            if (m_Disposed)
-            {
-                return;
-            }
-            var input = new Input(text ?? "", "background");
+            if (m_Disposed) return;
             var data = input.Data();
             data["text"] = input.Text;
             m_Record.Record("input.received", data);
@@ -990,12 +1016,18 @@ namespace airimayor.Host
             public string Tool;
             public string CallId;
             public string Places;
+            public string Status;
         }
 
         private sealed class Input
         {
-            public Input(string text, string origin) { Text = text; Origin = origin; }
-            public string Id { get; } = Guid.NewGuid().ToString("N");
+            public Input(string text, string origin, string id = null)
+            {
+                Text = text;
+                Origin = origin;
+                Id = id ?? Guid.NewGuid().ToString("N");
+            }
+            public string Id { get; }
             public string Text { get; }
             public string Origin { get; }
             public JsonObject Data() => new JsonObject { ["messageId"] = Id, ["origin"] = Origin };

@@ -14,7 +14,9 @@ namespace CS2MCP
         private CityMapFile m_CityMapFile;
         private BridgeRequest m_CityFileRequest;
         private (OsmDocument Baseline, OsmDocument Draft, string Text)? m_PendingCityFile;
+        private (OsmDocument Before, OsmDocument After)? m_ObservedCityFile;
         private DateTime m_NextCityFileOpen;
+        private string m_CityFileReceipt;
         private bool m_CheckingCityFile;
         private bool m_CityFileChangedGame;
 
@@ -27,6 +29,8 @@ namespace CS2MCP
                 : null;
             m_CityFileRequest = null;
             m_PendingCityFile = null;
+            m_ObservedCityFile = null;
+            m_CityFileReceipt = null;
             m_NextCityFileOpen = DateTime.MinValue;
         }
 
@@ -42,8 +46,7 @@ namespace CS2MCP
                     if (now < m_NextCityFileOpen) return;
                     m_NextCityFileOpen = now.AddSeconds(5);
                     OsmDocument city = m_NativeCityFiles.CaptureCityOsmFile();
-                    if (city != null)
-                        m_CityMapFile.Publish(city, "Ready. Save changes to this file to apply them in the game.");
+                    if (city != null) m_CityMapFile.Publish(city);
                     return;
                 }
                 if (m_CityFileRequest != null)
@@ -55,14 +58,27 @@ namespace CS2MCP
                     return;
                 }
                 m_PendingCityFile = m_CityMapFile.TakeSavedEdit(DateTime.UtcNow);
-                if (m_PendingCityFile.HasValue)
-                    SubmitCityFile(preview: true, terrainRevision: null);
+                if (!m_PendingCityFile.HasValue) return;
+
+                m_CityFileReceipt = Guid.NewGuid().ToString("N");
+                ReportCityFile("pending", "Checking the saved changes to city.osm.");
+                SubmitCityFile(preview: true, terrainRevision: null);
             }
             catch (Exception error) when (error is FormatException || error is IOException ||
-                error is UnauthorizedAccessException || error is DecoderFallbackException)
+                error is UnauthorizedAccessException || error is DecoderFallbackException || error is InvalidOperationException)
             {
-                m_PendingCityFile = null;
-                AgentTimeline.Warn(CityMapFile.Name, error.Message);
+                if (m_CityFileReceipt != null || error is FormatException || error is DecoderFallbackException ||
+                    error is InvalidOperationException && m_CityMapFile.Ready)
+                {
+                    if (m_CityFileChangedGame)
+                        FinishCityFile("partial", "Construction may have changed the city. The saved file could not be updated. " + error.Message);
+                    else
+                        FinishCityFile("rejected", error.Message);
+                }
+                else
+                {
+                    AgentTimeline.Warn(CityMapFile.Name, error.Message);
+                }
             }
         }
 
@@ -79,11 +95,16 @@ namespace CS2MCP
                 Preview = preview,
                 TerrainRevision = terrainRevision,
                 IsCurrent = () => ReferenceEquals(file, m_CityMapFile) && IsCityMapActive() && file.Matches(saved.Text),
-                Observe = (before, after, success) => m_CityFileChangedGame = success || CityMapFile.Changed(before, after),
+                Observe = (before, after, success) =>
+                {
+                    m_CityFileChangedGame = success || CityMapFile.Changed(before, after);
+                    if (success) m_ObservedCityFile = (before, after);
+                },
             };
 
             m_CheckingCityFile = preview;
             m_CityFileChangedGame = false;
+            m_ObservedCityFile = null;
             BridgeResponse result = m_NativeCityFiles.SubmitCityOsmFile(request, submission);
             m_CityFileRequest = request;
             if (result != null)
@@ -110,31 +131,52 @@ namespace CS2MCP
                 if (m_CityMapFile.Matches(saved.Text))
                     SubmitCityFile(preview: false, terrainRevision: (string)receipt["terrainRevision"]);
                 else
-                    m_PendingCityFile = null;
+                    FinishCityFile("rejected", "A newer save replaced this edit before construction.");
                 return;
             }
 
-            m_PendingCityFile = null;
-            string error = (string)receipt["error"];
-            if (response.Success)
+            if (!response.Success)
             {
-                m_CityMapFile.HoldAttempt(saved.Baseline, saved.Draft);
-                OsmDocument observed = m_NativeCityFiles.CaptureCityOsmFile();
-                if (observed != null && m_CityMapFile.Publish(observed, "Saved changes applied in the game.", saved.Text))
+                string error = (string)receipt["error"] ?? "The game declined the saved changes.";
+                if (!m_CheckingCityFile && (m_CityFileChangedGame || response.MayHaveChangedCity))
                 {
-                    AgentTimeline.Info(CityMapFile.Name, "Saved changes applied in the game.");
-                    return;
+                    m_CityMapFile.HoldAttempt(saved.Baseline, saved.Draft);
+                    FinishCityFile("partial", error);
                 }
-                AgentTimeline.Warn(CityMapFile.Name, "The edit applied. The current file was preserved for review.");
+                else FinishCityFile("rejected", error);
                 return;
             }
 
-            if (!m_CheckingCityFile && (m_CityFileChangedGame || response.MayHaveChangedCity))
-                m_CityMapFile.HoldAttempt(saved.Baseline, saved.Draft);
+            if ((bool?)receipt["noChanges"] == true)
+            {
+                FinishCityFile("applied", "There are no map changes to apply.");
+                return;
+            }
 
-            string message = error ?? "The game declined the saved changes.";
-            m_CityMapFile.Reject(saved.Draft, saved.Text, message);
-            AgentTimeline.Warn(CityMapFile.Name, message);
+            m_CityMapFile.HoldAttempt(saved.Baseline, saved.Draft);
+            if (m_ObservedCityFile is { } scope && m_CityMapFile.PublishApplied(saved.Draft, saved.Text, scope.Before, scope.After))
+                FinishCityFile("applied", "Construction applied. city.osm now contains the geometry and IDs returned by the game.");
+            else
+                FinishCityFile("partial", "Construction applied. The saved city.osm was kept and needs review.");
+        }
+
+        private void FinishCityFile(string status, string text)
+        {
+            m_PendingCityFile = null;
+            m_ObservedCityFile = null;
+            m_CityFileChangedGame = false;
+            ReportCityFile(status, text);
+            m_CityFileReceipt = null;
+        }
+
+        private void ReportCityFile(string status, string text)
+        {
+            string receipt = m_CityFileReceipt ?? Guid.NewGuid().ToString("N");
+            AgentSessionHost.Current?.CityFileReceipt(receipt, status, text);
+            if (status == "rejected" || status == "partial")
+                AgentTimeline.Warn(CityMapFile.Name, text);
+            else if (status == "applied")
+                AgentTimeline.Info(CityMapFile.Name, text);
         }
     }
 }

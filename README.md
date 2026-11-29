@@ -44,7 +44,7 @@ flowchart TD
 
 The game creates one `city.osm` in the loaded city's working directory. Use the Harness's ordinary search, line reads and editor to change it. For example, search for `amenity=school` by matching its XML tag, then read the matching way and follow its node references for the lot. Use `list_prefabs` to choose an available construction asset. `query_osm` can report traffic, utility load, network connectivity and passenger service data.
 
-Saving the file requests construction. The status note at the top reports when the game is checking, has applied or has declined the edit. A successful save reads the city again and writes actual geometry and assigned IDs. A declined save keeps the draft. Fix the reported problem and save a revised edit. When the city applied only part of an edit, review its report before changing the remaining proposal.
+Saving the file requests construction. The game adds a chat receipt while checking the edit and updates it with the result. The mayor ends its turn after saving and continues from the receipt. A successful save reads the city again and writes actual geometry and assigned IDs. A declined save keeps the draft. Fix the reported problem and save a revised edit. When the city applied only part of an edit, review its report before changing the remaining proposal.
 
 Coordinates use the local fictional origin. A degree of longitude is 111319.490793 metres east and a degree of latitude is 110574.275822 metres north. Use negative IDs for new objects and reuse node references at street junctions. Grade-separated ways use separate nodes and the applicable `bridge`, `tunnel`, `layer` and `ele` tags. An existing way carries its native identity in `airimayor:entity`.
 

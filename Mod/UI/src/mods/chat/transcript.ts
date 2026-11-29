@@ -3,7 +3,7 @@
 // switch, live wire events append. A tool event with callId patches that
 // ACP row. A tool event without one still closes the last running row.
 
-import type { AgentWireEvent, ChatLine, StateMessage, ToolRowState } from "./chat-types";
+import type { AgentWireEvent, ChatLine, CityReceiptState, StateMessage, ToolRowState } from "./chat-types";
 import { readPlaces } from "./place";
 
 export interface Transcript {
@@ -37,11 +37,36 @@ const settleRunningTools = (lines: ChatLine[], state: ToolRowState): ChatLine[] 
     line.kind === "tool" && line.state === "running" ? { ...line, state } : line,
   );
 
+const cityReceiptState = (status: string | undefined): CityReceiptState => {
+  switch (status) {
+    case "Idle":
+      return "applied";
+    case "Error":
+      return "rejected";
+    case "Interrupted":
+      return "partial";
+    default:
+      return "pending";
+  }
+};
+
 export function hydrateTranscript(messages: StateMessage[]): Transcript {
   const lines: ChatLine[] = [];
   messages.forEach((message) => {
     const text = (message.text ?? "").trim();
     const places = readPlaces(message.places);
+    if (message.role === "city_receipt") {
+      if (message.callId) {
+        lines.push({
+          id: lines.length,
+          kind: "city_receipt",
+          callId: message.callId,
+          state: cityReceiptState(message.status),
+          text: truncate(text),
+        });
+      }
+      return;
+    }
     if (message.role === "tool") {
       lines.push({
         id: lines.length,
@@ -150,6 +175,28 @@ export function applyWireEvent(
         text: truncate(text),
         streaming: true,
       }));
+    }
+    case "city_receipt": {
+      const callId = event.callId;
+      if (!callId) {
+        return transcript;
+      }
+      const receipt = (id: number): ChatLine => ({
+        id,
+        kind: "city_receipt",
+        callId,
+        state: cityReceiptState(event.status),
+        text: truncate(text),
+      });
+      const index = transcript.lines.findIndex(
+        (line) => line.kind === "city_receipt" && line.callId === callId,
+      );
+      if (index < 0) {
+        return push(transcript, finalizeStreaming(transcript.lines), receipt);
+      }
+      const lines = [...transcript.lines];
+      lines[index] = receipt(lines[index].id);
+      return { ...transcript, lines };
     }
     case "tool": {
       if (event.callId) {

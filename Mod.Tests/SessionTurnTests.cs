@@ -67,6 +67,8 @@ namespace airimayor.Tests
                 Prompt(modelText);
             }
 
+            public void CityFileReceipt(string receiptId, string status, string text) { }
+
             public void Cancel()
             {
                 Cancels++;

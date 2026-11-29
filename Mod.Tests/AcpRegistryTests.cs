@@ -179,6 +179,78 @@ namespace airimayor.Tests
             }
         }
 
+        [Fact]
+        public async Task City_file_terminal_receipt_starts_a_separate_acp_prompt_without_a_player_message()
+        {
+            string prompts = Path.Combine(m_Root, "prompts.jsonl");
+            m_Handler.Archive = Zip(
+                ("mayor.cmd", "@echo off\r\nnode \"%~dp0agent.js\"\r\n"),
+                ("agent.js", """
+                const fs = require('fs');
+                require('readline').createInterface({input:process.stdin}).on('line', line => {
+                  const request = JSON.parse(line);
+                  let result;
+                  if (request.method === 'initialize') result = {protocolVersion:1,agentCapabilities:{},authMethods:[]};
+                  if (request.method === 'session/new') result = {sessionId:'root'};
+                  if (request.method === 'session/prompt') {
+                    fs.appendFileSync(process.env.CITY_PROMPTS, JSON.stringify(request.params.prompt[0].text) + '\n');
+                    result = {stopReason:'end_turn'};
+                  }
+                  if (result) process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:request.id,result}) + '\n');
+                });
+                """));
+            JsonObject binary = Binary("mayor.cmd");
+            binary["env"] = new JsonObject { ["CITY_PROMPTS"] = prompts };
+            m_Handler.Index = Index(Agent("sample", new JsonObject { ["binary"] = new JsonObject { ["windows-x86_64"] = binary } }));
+            await m_Registry.RefreshAsync();
+            using var session = new AcpSession(new EmptyTools(), "City work.", () => false,
+                m_Registry, "sample", typeof(AcpRegistryTests).Assembly.Location, m_Root,
+                new SessionRecordOptions { Root = m_Root }, null);
+            var updates = new System.Collections.Concurrent.ConcurrentQueue<SessionUpdate>();
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int started = 0, completed = 0;
+            session.Updated += update =>
+            {
+                updates.Enqueue(update);
+                if (update.Kind == "status" && update.Status == AgentStatus.Thinking && Interlocked.Increment(ref started) == 1)
+                {
+                    session.CityFileReceipt("edit-1", "pending", "Checking the road.");
+                    session.CityFileReceipt("edit-1", "rejected", "The road would block the bridge.");
+                }
+                if (update.Kind == "turn" && Interlocked.Increment(ref completed) == 2)
+                    finished.TrySetResult();
+            };
+
+            session.Prompt("Build a road.");
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            string[] sent = File.ReadLines(prompts).Select(line => (string)JsonNode.Parse(line)).ToArray();
+            Assert.Equal(2, sent.Length);
+            Assert.Equal("Build a road.", sent[0]);
+            Assert.Contains("The game reports", sent[1]);
+            Assert.Contains("The road would block the bridge.", sent[1]);
+            Assert.DoesNotContain("Checking the road.", sent[1]);
+            Assert.Single(updates, update => update.Kind == "user");
+
+            JsonArray messages = JsonNode.Parse(session.ChatStateJson())["messages"].AsArray();
+            JsonNode receipt = Assert.Single(messages, item => (string)item["role"] == "city_receipt");
+            Assert.Equal("edit-1", (string)receipt["callId"]);
+            Assert.Equal("Error", (string)receipt["status"]);
+
+            using var reader = new StreamReader(new FileStream(Path.Combine(session.Record.Directory, SessionRecord.RecordsFile),
+                FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            JsonNode[] rows = (await reader.ReadToEndAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => JsonNode.Parse(line)).ToArray();
+            JsonNode Data(JsonNode row) => JsonNode.Parse(File.ReadAllText(
+                Path.Combine(session.Record.Directory, (string)row["attrs"]["airimayor.data"]["$asset"])));
+            JsonNode[] receiptEvents = rows.Where(row => (string)row["name"] == "city.file.receipt").Select(Data).ToArray();
+            Assert.Equal(new[] { "pending", "rejected" }, receiptEvents.Select(item => (string)item["status"]));
+            JsonNode[] applied = rows.Where(row => (string)row["name"] == "input.applied").Select(Data).ToArray();
+            Assert.Equal(new[] { "player", "city_receipt" }, applied.Select(item => (string)item["origin"]));
+            JsonNode[] turns = rows.Where(row => (string)row["name"] == "chat-turn").Select(Data).ToArray();
+            Assert.Equal("Build a road.", (string)turns[0]["user"]);
+            Assert.Null(turns[1]["user"]);
+        }
+
         private JsonObject Binary(string command) => new JsonObject
         {
             ["archive"] = "https://download.test/mayor.zip",

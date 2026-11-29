@@ -123,17 +123,33 @@ namespace airimayor.Agent
                 ["places"] = string.IsNullOrEmpty(placesJson) ? null : JsonNode.Parse(placesJson),
             });
             m_View.Apply(new SessionUpdate { Kind = "user", Text = displayText ?? modelText, Places = placesJson });
-            Observe(AcceptAsync(input));
+            Observe(AcceptAsync(input, "player"));
         }
 
-        private async Task AcceptAsync(ChatMessage input)
+        public void CityFileReceipt(string receiptId, string status, string text)
+        {
+            if (m_Lifetime.IsCancellationRequested) return;
+            var receipt = new CityFileReceiptMessage(receiptId, status, text);
+            Record.Record("city.file.receipt", receipt.TraceData());
+            m_View.Apply(receipt.ToUpdate());
+            if (!receipt.IsTerminal) return;
+
+            var input = new ChatMessage(ChatRole.System, receipt.ModelText) { MessageId = receiptId };
+            Record.Record("input.received", new JsonObject
+            {
+                ["messageId"] = input.MessageId, ["origin"] = CityFileReceiptMessage.Kind, ["text"] = input.Text,
+            });
+            Observe(AcceptAsync(input, CityFileReceiptMessage.Kind));
+        }
+
+        private async Task AcceptAsync(ChatMessage input, string origin)
         {
             await m_Gate.WaitAsync(m_Lifetime.Token).ConfigureAwait(false);
             try
             {
                 if (m_Ready == null) m_Ready = m_Open();
                 await m_Ready.ConfigureAwait(false);
-                Record.Record("input.queued", new JsonObject { ["messageId"] = input.MessageId, ["origin"] = "player" });
+                Record.Record("input.queued", new JsonObject { ["messageId"] = input.MessageId, ["origin"] = origin });
                 try { await m_Injection.EnqueueMessagesAsync(m_Session, new[] { input }, m_Lifetime.Token).ConfigureAwait(false); }
                 catch (Exception error)
                 {
@@ -231,7 +247,8 @@ namespace airimayor.Agent
 
         private async Task RunAsync(IReadOnlyList<ChatMessage> input, CancellationToken cancellationToken)
         {
-            Record.TurnStart(Guid.NewGuid().ToString("N"), string.Join("\n", input.Select(item => item.Text)));
+            string[] playerText = input.Where(item => item.Role == ChatRole.User).Select(item => item.Text).ToArray();
+            Record.TurnStart(Guid.NewGuid().ToString("N"), playerText.Length == 0 ? null : string.Join("\n", playerText));
             m_View.Apply(new SessionUpdate { Kind = "status", Status = AgentStatus.Thinking });
             var calls = new Dictionary<string, FunctionCallContent>();
             string stopReason = "completed";
@@ -310,7 +327,8 @@ namespace airimayor.Agent
                 m_History.SetMessages(m_Session, history);
                 Record.Record("history.repaired", new JsonObject
                 {
-                    ["path"] = "player-input", ["reason"] = reason,
+                    ["path"] = m_CurrentInput.Any(message => message.Role == ChatRole.User) ? "player-input" : "city-receipt",
+                    ["reason"] = reason,
                     ["before"] = before, ["after"] = Record.KeepMessages(history),
                     ["pendingMessageIds"] = JsonSerializer.SerializeToNode(pending.Where(message => message.MessageId != null).Select(message => message.MessageId)),
                     ["restoredMessageIds"] = JsonSerializer.SerializeToNode(restored), ["restoredToolCallIds"] = new JsonArray(),

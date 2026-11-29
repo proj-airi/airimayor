@@ -88,6 +88,54 @@ public sealed class HarnessSessionTests
         }
     }
 
+    [Fact]
+    public async Task City_file_receipt_is_visible_while_pending_and_reaches_the_model_when_terminal()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receiptInput = new TaskCompletionSource<ChatMessage[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new Client(async (call, inputs, _, ct) =>
+        {
+            if (call == 1)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(ct);
+                return Text("The file is saved.");
+            }
+
+            receiptInput.TrySetResult(inputs.Where(input => input.MessageId == "edit-1").ToArray());
+            return Text("The new road is ready.");
+        });
+        using var session = Open(client);
+        var updates = new System.Collections.Concurrent.ConcurrentQueue<SessionUpdate>();
+        session.Updated += updates.Enqueue;
+
+        Task turn = Prompt(session, "Build a road.");
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        session.CityFileReceipt("edit-1", "pending", "Checking the road.");
+        SessionUpdate pending = Assert.Single(updates, update => update.Kind == "city_receipt");
+        Assert.Equal(AgentStatus.Working, pending.Status);
+        Assert.Equal(1, client.Calls);
+        session.CityFileReceipt("edit-1", "applied", "Two road sections were built.");
+        release.TrySetResult();
+        await turn;
+
+        ChatMessage receipt = Assert.Single(await receiptInput.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(ChatRole.System, receipt.Role);
+        Assert.Contains("Two road sections were built.", receipt.Text);
+        Assert.DoesNotContain("Checking the road.", receipt.Text);
+        await Wait(() => updates.Any(update => update.Kind == "delta" && update.Text == "The new road is ready."));
+        Assert.Equal(2, client.Calls);
+        Assert.Single(updates, update => update.Kind == "user");
+        SessionUpdate applied = Assert.Single(updates, update => update.Kind == "city_receipt" && update.Status == AgentStatus.Idle);
+        Assert.Equal(pending.CallId, applied.CallId);
+
+        JsonArray messages = JsonNode.Parse(session.ChatStateJson())["messages"].AsArray();
+        JsonNode row = Assert.Single(messages, message => (string)message["role"] == "city_receipt");
+        Assert.Equal("edit-1", (string)row["callId"]);
+        Assert.Equal("Two road sections were built.", (string)row["text"]);
+    }
+
     [Theory]
     [InlineData(false, "error")]
     [InlineData(true, "cancelled")]

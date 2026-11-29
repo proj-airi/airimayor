@@ -7,7 +7,9 @@ import type { PointedPlace } from "./place";
 export interface StateMessage {
   role: string;
   text: string;
-  tool: string | null;
+  tool?: string | null;
+  callId?: string;
+  status?: string;
   places?: unknown;
 }
 
@@ -32,6 +34,7 @@ export interface AgentSnapshot {
 export type WireEventKind =
   | "delta"
   | "tool"
+  | "city_receipt"
   | "status"
   | "user"
   | "error"
@@ -50,6 +53,7 @@ export interface AgentWireEvent {
 }
 
 export type ToolRowState = "running" | "done" | "error" | "interrupted";
+export type CityReceiptState = "pending" | "applied" | "rejected" | "partial";
 
 export type ChatLine =
   | { id: number; kind: "user"; text: string; places: PointedPlace[] }
@@ -64,4 +68,5 @@ export type ChatLine =
       state: ToolRowState;
       callId?: string;
     }
+  | { id: number; kind: "city_receipt"; callId: string; state: CityReceiptState; text: string }
   | { id: number; kind: "error"; text: string };

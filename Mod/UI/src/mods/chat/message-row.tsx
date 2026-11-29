@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { ChatLine, ToolRowState } from "./chat-types";
+import type { ChatLine, CityReceiptState, ToolRowState } from "./chat-types";
 import { Icon } from "@iconify/react";
 import altArrowDownBoldDuotone from "@iconify-icons/solar/alt-arrow-down-bold-duotone";
 import { useChatText } from "./locale";
@@ -125,10 +125,42 @@ const ToolRow = ({ line }: { line: Extract<ChatLine, { kind: "tool" }> }) => {
   );
 };
 
+const receiptAppearance: Record<CityReceiptState, { key: string; label: string; dot: string }> = {
+  pending: { key: "Receipt.Pending", label: "Checking", dot: styles.dotRunning },
+  applied: { key: "Receipt.Applied", label: "Applied", dot: styles.dotDone },
+  rejected: { key: "Receipt.Rejected", label: "Rejected", dot: styles.dotError },
+  partial: { key: "Receipt.Partial", label: "Review needed", dot: styles.dotError },
+};
+
+const CityReceiptRow = ({ line }: { line: Extract<ChatLine, { kind: "city_receipt" }> }) => {
+  const text = useChatText();
+  const appearance = receiptAppearance[line.state];
+  const background = line.state === "rejected" || line.state === "partial"
+    ? styles.errorRow
+    : styles.assistantRow;
+  return (
+    <div className={`${styles.messageRow} ${background}`} role="status">
+      <div className={styles.receiptHeader}>
+        <span className={`${styles.toolDot} ${appearance.dot}`} />
+        <span className={styles.roleLabel}>{text("Receipt.Title", "City map")}</span>
+        <span className={styles.toolState}>{text(appearance.key, appearance.label)}</span>
+      </div>
+      {line.text ? (
+        <span className={`${styles.messageText} ${styles.messageFlow}`}>
+          {inlineRuns(line.text, "receipt")}
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
 export const MessageRow = ({ line }: { line: ChatLine }) => {
   const text = useChatText();
   if (line.kind === "tool") {
     return <ToolRow line={line} />;
+  }
+  if (line.kind === "city_receipt") {
+    return <CityReceiptRow line={line} />;
   }
   const roleName =
     line.kind === "user"

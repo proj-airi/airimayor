@@ -50,7 +50,7 @@ namespace airimayor.Agent
                 else if (update.Kind == "tool")
                 {
                     m_Assistant = null;
-                    var row = m_Rows.LastOrDefault(item => (string)item["callId"] == update.CallId);
+                    var row = m_Rows.LastOrDefault(item => (string)item["role"] == "tool" && (string)item["callId"] == update.CallId);
                     if (row == null)
                     {
                         row = new JsonObject
@@ -70,6 +70,23 @@ namespace airimayor.Agent
                         row["text"] = SessionRecord.Truncate(update.Result, 4000);
                     if (update.Image != null)
                         row["image"] = update.Image;
+                }
+                else if (update.Kind == "city_receipt")
+                {
+                    var row = m_Rows.LastOrDefault(item => (string)item["role"] == "city_receipt" && (string)item["callId"] == update.CallId);
+                    if (row == null)
+                    {
+                        m_Assistant = null;
+                        row = new JsonObject
+                        {
+                            ["role"] = "city_receipt",
+                            ["callId"] = update.CallId
+                        };
+                        m_Rows.Add(row);
+                    }
+
+                    row["status"] = update.Status.ToString();
+                    row["text"] = SessionRecord.Truncate(update.Text, 4000);
                 }
                 else if (update.Kind == "user" || update.Kind == "error")
                 {

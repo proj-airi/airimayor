@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyWireEvent, emptyTranscript } from "./transcript.ts";
+import { applyWireEvent, emptyTranscript, hydrateTranscript } from "./transcript.ts";
 
 let merged = emptyTranscript;
 merged = applyWireEvent(merged, {
@@ -70,3 +70,34 @@ if (pointedLine.kind === "user") {
   assert.equal(pointedLine.places[0].name, "Point 1");
   assert.equal(pointedLine.places[0].x, 455);
 }
+
+const pendingReceipt = applyWireEvent(emptyTranscript, {
+  kind: "city_receipt",
+  callId: "save-1",
+  text: "",
+  status: "Working",
+});
+assert.deepEqual(pendingReceipt.lines, [
+  { id: 0, kind: "city_receipt", callId: "save-1", state: "pending", text: "" },
+]);
+const receiptWithTurn = applyWireEvent(pendingReceipt, { kind: "turn", text: "" });
+assert.deepEqual(receiptWithTurn.lines, pendingReceipt.lines);
+const rejectedReceipt = applyWireEvent(receiptWithTurn, {
+  kind: "city_receipt",
+  callId: "save-1",
+  text: "The road overlaps an existing building.",
+  status: "Error",
+});
+assert.deepEqual(rejectedReceipt.lines, [
+  { id: 0, kind: "city_receipt", callId: "save-1", state: "rejected", text: "The road overlaps an existing building." },
+]);
+assert.deepEqual(
+  hydrateTranscript([
+    { role: "city_receipt", callId: "save-2", status: "Idle", text: "Built two roads." },
+    { role: "city_receipt", callId: "save-3", status: "Interrupted", text: "One road was built. Review the remaining proposal." },
+  ]).lines,
+  [
+    { id: 0, kind: "city_receipt", callId: "save-2", state: "applied", text: "Built two roads." },
+    { id: 1, kind: "city_receipt", callId: "save-3", state: "partial", text: "One road was built. Review the remaining proposal." },
+  ],
+);
