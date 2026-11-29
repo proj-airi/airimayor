@@ -46,7 +46,8 @@ namespace airimayor.Agent
         }
 
         public ClientSession(Func<string, IChatClient> openClient, IAgentTools tools, string instructions,
-            int windowTokens, int outputTokens, bool vision, SessionRecordOptions recordOptions, Action<string> warn = null)
+            int windowTokens, int outputTokens, bool vision, SessionRecordOptions recordOptions, Action<string> warn = null,
+            string cityMapDirectory = null)
         {
             Record = new SessionRecord(Guid.NewGuid().ToString("N"), recordOptions, warn);
             Record.DeclareGap("Output not delivered by the model and records interrupted by storage failure are unavailable");
@@ -58,8 +59,9 @@ namespace airimayor.Agent
             {
                 m_Client = m_Trace.Observe(openClient(Record.SessionId));
                 var logger = new HostDiagnostics(Record, warn);
-                var child = CreateAgent("inspector", vision, instructions, windowTokens, outputTokens, logger, null, out _);
-                m_Agent = CreateAgent("mayor", vision, instructions, windowTokens, outputTokens, logger, new[] { child }, out m_History);
+                var fileStore = cityMapDirectory == null ? null : new FileSystemAgentFileStore(cityMapDirectory);
+                var child = CreateAgent("inspector", vision, instructions, windowTokens, outputTokens, logger, null, fileStore, out _);
+                m_Agent = CreateAgent("mayor", vision, instructions, windowTokens, outputTokens, logger, new[] { child }, fileStore, out m_History);
                 m_Session = await m_Agent.CreateSessionAsync(m_Lifetime.Token).ConfigureAwait(false);
                 m_Injection = m_Agent.GetService<MessageInjectingChatClient>();
             };
@@ -67,7 +69,7 @@ namespace airimayor.Agent
         }
 
         private AIAgent CreateAgent(string name, bool vision, string instructions, int window, int outputTokens,
-            ILoggerFactory logger, IEnumerable<AIAgent> children, out InMemoryChatHistoryProvider history)
+            ILoggerFactory logger, IEnumerable<AIAgent> children, AgentFileStore fileStore, out InMemoryChatHistoryProvider history)
         {
             var summarizer = m_Client.AsBuilder()
                 .Use((messages, options, next, cancellationToken) => next(
@@ -84,6 +86,12 @@ namespace airimayor.Agent
                 HarnessInstructions = "",
                 DisableWebSearch = true,
                 DisableFileMemory = true,
+                FileAccessStore = fileStore,
+                FileAccessProviderOptions = fileStore == null ? null : new FileAccessProviderOptions
+                {
+                    DisableReadOnlyToolApproval = true,
+                    DisableWriteToolApproval = true,
+                },
                 DisableAgentSkillsProvider = true,
                 DisableAgentModeProvider = true,
                 DisableToolAutoApproval = true,

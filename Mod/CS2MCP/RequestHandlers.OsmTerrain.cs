@@ -7,13 +7,14 @@ namespace CS2MCP
     public sealed partial class RequestHandlers
     {
         private BridgeResponse ApplyOsmTerrainEdit(BridgeRequest request, float4 bounds, OsmDocument before,
-            OsmDocument after, OsmTerrainLevel level, bool preview)
+            OsmDocument after, OsmTerrainLevel level, bool preview, string reviewedTerrainRevision,
+            Func<BridgeResponse> checkCurrent, CompleteCityOsmEdit complete)
         {
             if (!airimayor.Setting.StaticAllowConstruction)
                 return BridgeResponse.Error(BridgeErrorKind.Conflict, "City construction is disabled.");
 
-            if (!preview && !request.Query.ContainsKey("terrainRevision"))
-                return BridgeResponse.Error(BridgeErrorKind.InvalidArguments, "Preview this terrain edit and submit its terrain revision.");
+            if (!preview && reviewedTerrainRevision == null)
+                return BridgeResponse.Error(BridgeErrorKind.InvalidArguments, "Preview the grading before applying it.");
 
             var tool = World.GetOrCreateSystemManaged<BridgeToolSystem>();
             string command = FormattableString.Invariant($"{level.WayId}/{level.TargetHeight:R}") + "\n" +
@@ -24,14 +25,14 @@ namespace CS2MCP
             }
 
             string terrainRevision = Revision();
-            if (!preview && request.Query["terrainRevision"] != terrainRevision)
+            if (!preview && reviewedTerrainRevision != terrainRevision)
                 return BridgeResponse.Error(BridgeErrorKind.Conflict, "The ground or grading proposal changed. Preview it again.");
 
             BridgeResponse CheckCurrent()
             {
                 if (!airimayor.Setting.StaticAllowConstruction)
                     return BridgeResponse.Error(BridgeErrorKind.Conflict, "City construction is disabled.");
-                BridgeResponse district = CheckOsmRevision(request, bounds);
+                BridgeResponse district = checkCurrent();
                 if (district != null) return district;
                 return Revision() == terrainRevision ? null
                     : BridgeResponse.Error(BridgeErrorKind.Conflict, "The ground changed. Preview the grading again.");
@@ -58,13 +59,13 @@ namespace CS2MCP
                 {
                     return BridgeResponse.Json(new
                     {
-                        preview = true, revision = request.Query["revision"], terrainRevision,
-                        proposedChanges = OsmChange.Between(before, after).Write(), terrain,
+                        preview = true, bounds = OsmBounds(bounds), terrainRevision,
+                        proposedChanges = CityOsmFileEdit.Summary(before, after), terrain,
                     });
                 }
                 string error = result.ReachedTarget ? null
                     : "The ground did not reach the target height. Check the measured elevations before retrying.";
-                return OsmFileResponse(bounds, ReadOsmDocument(bounds), editBase: before, terrain: terrain, error: error);
+                return complete(ReadOsmDocument(bounds), null, terrain, error, BridgeErrorKind.Conflict);
             }
 
             return tool.TryQueueOsmTerrain(request, level, CheckCurrent, Complete, preview)

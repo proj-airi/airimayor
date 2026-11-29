@@ -15,20 +15,23 @@ namespace CS2MCP
 {
     public sealed partial class RequestHandlers
     {
-        private BridgeResponse ApplyOsmEdit(BridgeRequest request, float4 bounds, OsmDocument before, OsmDocument after, bool preview)
+        private delegate BridgeResponse CompleteCityOsmEdit(OsmDocument observed, object realized, object terrain, string error, BridgeErrorKind kind);
+
+        private BridgeResponse ApplyOsmEdit(BridgeRequest request, float4 bounds, OsmDocument before, OsmDocument after,
+            bool preview, string terrainRevision, Func<BridgeResponse> checkCurrent, CompleteCityOsmEdit complete)
         {
             OsmTerrainLevel? grade = CityOsmTerrain.Read(before, after, bounds);
-            if (grade is OsmTerrainLevel level) return ApplyOsmTerrainEdit(request, bounds, before, after, level, preview);
+            if (grade is OsmTerrainLevel level)
+                return ApplyOsmTerrainEdit(request, bounds, before, after, level, preview, terrainRevision, checkCurrent, complete);
 
-            string proposedChanges = preview ? OsmChange.Between(before, after).Write() : null;
             BridgeResponse Review(IReadOnlyList<(OsmBuildingPlacement Placement, Entity Entity)> objects)
             {
                 return BridgeResponse.Json(new
                 {
                     preview = true,
-                    revision = request.Query["revision"],
-                    proposedChanges,
-                    facilityUpgrades = ReadOsmUpgradePreviews(before, objects)
+                    bounds = OsmBounds(bounds),
+                    proposedChanges = CityOsmFileEdit.Summary(before, after),
+                    facilityUpgrades = ReadOsmUpgradePreviews(before, objects).Take(24).ToArray()
                 });
             }
 
@@ -37,7 +40,8 @@ namespace CS2MCP
             List<CityOsmEditItem> changes = CityOsmEdit.Changes(current, target, bounds);
             if (changes.Count == 0)
             {
-                return preview ? Review(Array.Empty<(OsmBuildingPlacement, Entity)>()) : OsmFileResponse(bounds, before, editBase: before);
+                return preview ? Review(Array.Empty<(OsmBuildingPlacement, Entity)>())
+                    : complete(before, null, null, null, default);
             }
             var areas = PlanOsmAreas(bounds, before, after, changes);
 
@@ -198,7 +202,7 @@ namespace CS2MCP
             if (denied != null) return denied;
             BridgeResponse CheckCurrent()
             {
-                return CheckPermissions() ?? CheckOsmRevision(request, bounds);
+                return CheckPermissions() ?? checkCurrent();
             }
             var tool = World.GetOrCreateSystemManaged<BridgeToolSystem>();
             BridgeResponse Readback(IEnumerable<(OsmKind Kind, long Source, Entity Entity)> realized)
@@ -218,23 +222,19 @@ namespace CS2MCP
                 }
                 var remaining = new HashSet<string>(features.Select(group => group.Key.Item2));
                 if (!MapOsmAreaResults(areas, district, matches)) return null;
-                return deletions.Concat(routes.Where(route => route.Remove).Select(route => route.Original))
-                    .Any(entity => remaining.Contains(OsmEntityIdentity(entity))) ? null : OsmFileResponse(bounds, district, matches, before);
+                if (deletions.Concat(routes.Where(route => route.Remove).Select(route => route.Original))
+                    .Any(entity => remaining.Contains(OsmEntityIdentity(entity)))) return null;
+                var realizedReferences = new
+                {
+                    count = matches.Count,
+                    references = matches.Take(24).ToDictionary(pair => pair.Key, pair => pair.Value.Take(8).ToArray()),
+                    truncated = matches.Count > 24 || matches.Values.Any(values => values.Count > 8),
+                };
+                return complete(district, realizedReferences, null, null, default);
             }
             BridgeResponse ReadFailure(BridgeErrorKind kind, string message)
             {
-                OsmDocument district = ReadOsmDocument(bounds);
-                string content = district.Write();
-                BridgeResponse response = BridgeResponse.Json(new
-                {
-                    error = message, kind = kind.ToString().ToLowerInvariant(),
-                    revision = CityOsmFile.Revision(m_System.CityLoadId, bounds, content),
-                    observedChanges = OsmChange.Between(before, district).Write()
-                });
-                response.Success = false;
-                response.ErrorKind = kind;
-                response.Files = new Dictionary<string, byte[]> { ["district.osm"] = System.Text.Encoding.UTF8.GetBytes(content) };
-                return response;
+                return complete(ReadOsmDocument(bounds), null, null, message, kind);
             }
             return tool.TryQueueOsmEdit(request, bounds, roads, buildings, deletions, routes, areas, CheckCurrent, Readback, ReadFailure, preview ? Review : null)
                 ? null : BridgeResponse.Error(BridgeErrorKind.Conflict, "Another city operation is in progress.");

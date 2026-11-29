@@ -39,7 +39,7 @@ namespace airimayor.Host
         internal static readonly ModelCatalog Catalog = new ModelCatalog(Path.Combine(ModPaths.RuntimeDataDirectory, "models-dev-v2.json"));
 
         /// <param name="city">Loaded city name; null for the settings check.</param>
-        internal static IAgentSession Open(string city, MayorSelection selection = null)
+        internal static IAgentSession Open(string city, MayorSelection selection = null, string cityMapDirectory = null)
         {
             selection = selection ?? Setting.AppliedMayor;
             var tools = new Cs2AgentTools();
@@ -58,7 +58,7 @@ namespace airimayor.Host
                     Registry,
                     selection.ExternalAgent,
                     mcp,
-                    Path.Combine(ModPaths.RuntimeDataDirectory, "city"),
+                    cityMapDirectory ?? ModPaths.CityWorkspaceDirectory,
                     Record(selection, city),
                     message => Mod.log.Warn(message));
             }
@@ -69,7 +69,7 @@ namespace airimayor.Host
                 return ModelProviders.CreateChatClient(model, id);
             }, tools, AgentSystemPrompt.Text,
                 model?.WindowTokens ?? 128_000, model?.OutputTokens ?? 16_384, Setting.StaticVisionTools && (model?.Images ?? true),
-                Record(selection, city), message => Mod.log.Warn(message));
+                Record(selection, city), message => Mod.log.Warn(message), cityMapDirectory);
         }
 
         private static SessionRecordOptions Record(MayorSelection selection, string city)

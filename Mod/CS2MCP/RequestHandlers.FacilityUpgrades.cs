@@ -91,7 +91,7 @@ namespace CS2MCP
                 upgrades,
                 note = upgrades.Count == 0
                     ? "this building has no facility upgrades"
-                    : "Install an upgrade in edit_osm. Use set_facility_upgrade to change an installed upgrade's service state.",
+                    : "Install an upgrade on the facility in city.osm. Use set_facility_upgrade to change an installed upgrade's service state.",
             });
         }
 
@@ -186,7 +186,7 @@ namespace CS2MCP
                     note = "upgrade is not installed",
                 });
             }
-            return BridgeResponse.Error(BridgeErrorKind.Conflict, "Install this upgrade in edit_osm before putting it into service.");
+            return BridgeResponse.Error(BridgeErrorKind.Conflict, "Install this upgrade on the facility in city.osm before putting it into service.");
         }
 
         private List<string> ReadOsmFacilityUpgrades(Entity building, PrefabSystem prefabs)

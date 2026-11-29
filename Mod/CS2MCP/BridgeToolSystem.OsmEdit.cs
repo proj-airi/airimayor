@@ -227,7 +227,9 @@ namespace CS2MCP
                     message += " The district could not be read: " + error.Message;
                 }
             }
-            return BridgeResponse.Error(kind, message);
+            BridgeResponse result = BridgeResponse.Error(kind, message);
+            result.MayHaveChangedCity = m_Stage == Stage.Readback;
+            return result;
         }
 
         private void CreateOsmCourse(OsmRoadPlacement road, ref TerrainHeightData terrain)

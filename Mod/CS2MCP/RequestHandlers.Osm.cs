@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Text;
 using Colossal.Collections;
 using Colossal.Mathematics;
 using Game.Common;
 using Game.Net;
 using Game.Prefabs;
+using Game.Simulation;
 using Unity.Collections;
 using Unity.Jobs;
 using Unity.Entities;
@@ -17,47 +18,94 @@ namespace CS2MCP
 {
     public sealed partial class RequestHandlers
     {
-        private BridgeResponse ReadOsm(BridgeRequest request)
+        internal OsmDocument CaptureCityOsmFile()
         {
-            if (!TryGetOsmBounds(request, out float4 bounds, out BridgeResponse error))
-            {
-                return error;
-            }
-            return OsmFileResponse(bounds, ReadOsmDocument(bounds));
+            return TryGetCity(out _, out _) ? ReadOsmDocument(OsmWorldBounds()) : null;
         }
 
-        private BridgeResponse EditOsm(BridgeRequest request)
+        internal BridgeResponse SubmitCityOsmFile(BridgeRequest request, CityOsmFileSubmission submission)
         {
-            if (!TryGetOsmBounds(request, out float4 bounds, out BridgeResponse error))
-            {
-                return error;
-            }
+            if (!TryGetCity(out _, out BridgeResponse error)) return error;
             if (!airimayor.Setting.StaticAllowConstruction && !airimayor.Setting.StaticAllowDemolition)
             {
                 return BridgeResponse.Error(BridgeErrorKind.Conflict, "City construction and demolition are disabled.");
             }
-            bool preview = false;
-            if (request.Query.ContainsKey("preview") && !request.TryGetBool("preview", out preview))
-            {
-                return BridgeResponse.Error(BridgeErrorKind.InvalidArguments, "Set preview to true or false.");
-            }
-            OsmDocument current = ReadOsmDocument(bounds);
-            if (!request.Query.TryGetValue("revision", out string revision)
-                || CityOsmFile.Revision(m_System.CityLoadId, bounds, current.Write()) != revision)
-            {
-                return BridgeResponse.Error(BridgeErrorKind.Conflict, "Read these coordinates again and edit the current revision.");
-            }
             try
             {
-                OsmDocument edited = current.Edit(request.Body);
-                CityOsmFile.RequireEditable(edited);
-                return ApplyOsmEdit(request, bounds, current, edited, preview);
+                bool MatchesFile() => submission.CityLoadId == m_System.CityLoadId && submission.IsCurrent();
+                BridgeResponse FileChanged() =>
+                    BridgeResponse.Error(BridgeErrorKind.Conflict, "The city or city.osm changed before construction. The saved file was kept.");
+                if (!MatchesFile()) return FileChanged();
+                var edit = new CityOsmFileEdit(submission.Baseline, submission.Draft, OsmWorldBounds());
+                if (edit.IsEmpty)
+                    return BridgeResponse.Json(new { preview = submission.Preview, noChanges = true });
+
+                OsmDocument current = ReadOsmDocument(edit.Bounds);
+                string changed = edit.Conflict(submission.Baseline, current);
+                if (changed != null)
+                    return BridgeResponse.Error(BridgeErrorKind.Conflict, $"The city changed {changed} since city.osm was generated. The saved file was kept.");
+                OsmDocument edited = edit.Apply(current);
+
+                BridgeResponse CheckCurrent()
+                {
+                    if (!MatchesFile()) return FileChanged();
+                    string reference = edit.Conflict(current, ReadOsmDocument(edit.Bounds));
+                    return reference == null ? null
+                        : BridgeResponse.Error(BridgeErrorKind.Conflict, $"The city changed {reference} before construction. The saved file was kept.");
+                }
+
+                BridgeResponse Complete(OsmDocument observed, object realized, object terrain, string failure, BridgeErrorKind kind)
+                {
+                    string fileError = null;
+                    try
+                    {
+                        submission.Observe(current, observed, failure == null);
+                    }
+                    catch (Exception exception) when (exception is InvalidOperationException || exception is IOException || exception is FormatException)
+                    {
+                        fileError = "The city result was read, but city.osm could not be updated. Check the saved file before retrying. " + exception.Message;
+                    }
+                    var response = BridgeResponse.Json(new
+                    {
+                        preview = false, bounds = OsmBounds(edit.Bounds), realized, terrain, fileError,
+                        observedChanges = CityOsmFileEdit.Summary(current, observed),
+                        error = failure, kind = failure == null ? null : kind.ToString().ToLowerInvariant(),
+                    });
+                    if (failure != null)
+                    {
+                        response.Success = false;
+                        response.ErrorKind = kind;
+                    }
+                    return response;
+                }
+
+                return ApplyOsmEdit(request, edit.Bounds, current, edited, submission.Preview,
+                    submission.TerrainRevision, CheckCurrent, Complete);
             }
             catch (FormatException exception)
             {
                 return BridgeResponse.Error(BridgeErrorKind.InvalidArguments, exception.Message);
             }
+            catch (InvalidOperationException exception)
+            {
+                return BridgeResponse.Error(BridgeErrorKind.Conflict, exception.Message);
+            }
+            catch (IOException exception)
+            {
+                return BridgeResponse.Error(BridgeErrorKind.Unavailable, exception.Message);
+            }
         }
+
+        private static float4 OsmWorldBounds()
+        {
+            float half = CellMapSystem<NaturalResourceCell>.kMapSize * 0.5f;
+            return new float4(-half, -half, half, half);
+        }
+
+        private static object OsmBounds(float4 bounds) => new
+        {
+            xMin = bounds.x, zMin = bounds.y, xMax = bounds.z, zMax = bounds.w,
+        };
 
         private bool TryGetOsmBounds(BridgeRequest request, out float4 bounds, out BridgeResponse error)
         {
@@ -74,29 +122,6 @@ namespace CS2MCP
                 return false;
             }
             return true;
-        }
-
-        private BridgeResponse CheckOsmRevision(BridgeRequest request, float4 bounds)
-        {
-            return CityOsmFile.Revision(m_System.CityLoadId, bounds, ReadOsmDocument(bounds).Write()) == request.Query["revision"]
-                ? null : BridgeResponse.Error(BridgeErrorKind.Conflict, "The district changed. Read it again before editing.");
-        }
-
-        private BridgeResponse OsmFileResponse(float4 bounds, OsmDocument document, object realized = null,
-            OsmDocument editBase = null, object terrain = null, string error = null)
-        {
-            string content = document.Write();
-            string revision = CityOsmFile.Revision(m_System.CityLoadId, bounds, content);
-            string observedChanges = editBase == null ? null : OsmChange.Between(editBase, document).Write();
-            string kind = error == null ? null : "conflict";
-            BridgeResponse response = BridgeResponse.Json(new { revision, content, realized, observedChanges, terrain, error, kind });
-            if (error != null)
-            {
-                response.Success = false;
-                response.ErrorKind = BridgeErrorKind.Conflict;
-            }
-            response.Files = new Dictionary<string, byte[]> { ["district.osm"] = Encoding.UTF8.GetBytes(content) };
-            return response;
         }
 
         private struct OsmDistrictIterator : INativeQuadTreeIterator<Entity, QuadTreeBoundsXZ>

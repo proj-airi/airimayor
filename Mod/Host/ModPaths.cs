@@ -39,6 +39,8 @@ namespace airimayor.Host
         /// <summary>One self-contained record directory per chat session (ADR 0046).</summary>
         public static string SessionsDirectory => Path.Combine(RuntimeDataDirectory, "sessions");
 
+        internal static string CityWorkspaceDirectory => Path.Combine(RuntimeDataDirectory, "city");
+
         /// <summary>
         /// Development payloads live outside Mods so rebuilding them does not
         /// trigger the game's asset watcher or a Gameface media reload.

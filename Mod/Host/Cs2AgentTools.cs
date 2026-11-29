@@ -87,7 +87,7 @@ namespace airimayor.Host
         /// <summary>Tools that change the city; their record carries ledger evidence (ADR 0047).</summary>
         private static bool IsWrite(string name)
         {
-            return name == "set_facility_upgrade" || name == "edit_osm" ||
+            return name == "set_facility_upgrade" ||
                 s_Treasury.Contains(name) ||
                 name == "purchase_development_node";
         }
@@ -113,10 +113,6 @@ namespace airimayor.Host
             if (name == "set_simulation")
             {
                 return Setting.StaticAllowClock;
-            }
-            if (name == "edit_osm")
-            {
-                return Setting.StaticAllowDemolition || Setting.StaticAllowConstruction;
             }
             if (name == "save_game")
             {

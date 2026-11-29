@@ -1,0 +1,5 @@
+# Use one ordinary city map file
+
+The loaded city publishes one `city.osm` in its working directory. Mayors use their Harness file operations for search, partial reads and text edits. Saving the file requests a native edit. The city waits for the save to settle, compares the file with its last export and validates the affected features and references before previewing and applying. The game publishes the authoritative map after successful construction. A rejection preserves the draft and reports the decision in its note when the XML is readable.
+
+The file keeps inter-district references available without defining district ownership. The independent native work area continues to bound conflict checks and placement, so unrelated construction can coexist with a pending file edit. Live network observations and rendered maps keep their existing interfaces. This supersedes the tool-based district exchange in [0059](0059-coordinate-addressed-osm-editing.md). The geometry and native validation from [0060](0060-osm-first-city-tools.md) and [0062](0062-osm-terrain-grading.md) still apply.

@@ -97,12 +97,12 @@ The game's inventory of assets the player can select for construction, with each
 _Avoid_: the set of places already built in a city
 
 **Local OSM map**:
-An editable OpenStreetMap document covering a rectangle in the loaded city's coordinate system. Ways describe streets, paths, tracks, utility lines and building lots. Relations describe administrative boundaries and passenger services. Point objects have their own nodes.
+The loaded city's editable OpenStreetMap file, in its local coordinate system. Ways describe streets, paths, tracks, utility lines and building lots. Relations describe administrative boundaries and passenger services. Point objects have their own nodes.
 _Avoid_: a public OpenStreetMap edit, a rendered city map, a saved game
 
 **City map snapshot**:
 A read-only view of the loaded city for drawing a map in city coordinates. It represents what appeared at the time and place of the read.
-_Avoid_: the editable district, a city save
+_Avoid_: the local OSM map, a city save
 
 **Terrain grading**:
 An earthwork operation that changes the city's ground elevations inside a drawn area.

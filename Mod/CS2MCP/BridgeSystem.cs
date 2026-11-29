@@ -102,7 +102,8 @@ namespace CS2MCP
         {
             base.OnCreate();
             Instance = this;
-            m_Handlers = new HotReloadRequestHandlerSlot(this, new RequestHandlers(this));
+            m_NativeCityFiles = new RequestHandlers(this);
+            m_Handlers = new HotReloadRequestHandlerSlot(this, m_NativeCityFiles);
             m_SimulationSystem = base.World.GetOrCreateSystemManaged<SimulationSystem>();
             m_TimeSystem = base.World.GetOrCreateSystemManaged<TimeSystem>();
         }
@@ -112,6 +113,7 @@ namespace CS2MCP
         {
             base.OnGameLoadingComplete(purpose, mode);
             CityLoadId = Guid.NewGuid();
+            ResetCityMapFile(mode);
             m_FrameIndexAtLoad = m_SimulationSystem.frameIndex;
             SimulationHasTickedSinceLoad = false;
         }
@@ -213,6 +215,7 @@ namespace CS2MCP
                     m_AsyncStartedUtc = DateTime.UtcNow;
                 }
             }
+            UpdateCityMapFile();
         }
 
         /// <summary>
@@ -220,13 +223,12 @@ namespace CS2MCP
         /// on the simulation main thread; the returned task completes when the
         /// handler (and any multi-frame tool pipeline) is done.
         /// </summary>
-        public Task<BridgeResponse> InvokeAsync(string path, IReadOnlyDictionary<string, string> query = null, string body = null,
+        public Task<BridgeResponse> InvokeAsync(string path, IReadOnlyDictionary<string, string> query = null,
             CancellationToken cancellationToken = default)
         {
             var request = new BridgeRequest
             {
                 Path = path,
-                Body = body ?? string.Empty,
                 CancellationToken = cancellationToken,
                 EnqueuedTimestamp = Stopwatch.GetTimestamp(),
             };

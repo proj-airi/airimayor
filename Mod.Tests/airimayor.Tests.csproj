@@ -23,6 +23,7 @@
   <ItemGroup>
     <Compile Include="..\Mod\CS2MCP\OsmDocument*.cs" LinkBase="Production" />
     <Compile Include="..\Mod\CS2MCP\CityOsm*.cs" LinkBase="Production" />
+    <Compile Include="..\Mod\CS2MCP\CityMapFile.cs" LinkBase="Production" />
     <Compile Include="..\Mod\CS2MCP\OsmRoadUpgrades.cs" Link="Production\OsmRoadUpgrades.cs" />
     <None Include="..\docs\research\examples\2026-11-21-osm\*.osm;..\docs\research\examples\2026-11-21-osm\*.osc" Link="OsmFixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Mod\CS2MCP\NetworkCourseMath.cs" Link="Production\NetworkCourseMath.cs" />

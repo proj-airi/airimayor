@@ -48,20 +48,13 @@ namespace airimayor.Host
             }
 
             Dictionary<string, string> query;
-            string body;
             try
             {
-                (query, body) = BuildRequest(tool, argumentsJson);
+                query = BuildQuery(tool, argumentsJson);
             }
             catch (Exception e)
             {
                 return Error($"invalid arguments for {tool.Name}: {airimayor.Agent.SessionRecord.RedactSecrets(e.Message)}");
-            }
-
-            if (tool.Name == "edit_osm" && query.TryGetValue("preview", out string preview)
-                && bool.TryParse(preview, out bool review) && review)
-            {
-                write = false;
             }
 
             bool advance = string.Equals(tool.Name, "set_simulation", StringComparison.Ordinal) &&
@@ -74,7 +67,7 @@ namespace airimayor.Host
                 : null;
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             lifetime.CancelAfter(BridgeTimeoutMs);
-            Task<CS2MCP.BridgeResponse> bridgeTask = bridge.InvokeAsync(tool.Route, query, body, lifetime.Token);
+            Task<CS2MCP.BridgeResponse> bridgeTask = bridge.InvokeAsync(tool.Route, query, cancellationToken: lifetime.Token);
             Task completed = await Task.WhenAny(bridgeTask, Task.Delay(BridgeTimeoutMs, cancellationToken));
             CS2MCP.BridgeResponse response = completed == bridgeTask
                 ? await bridgeTask
@@ -191,7 +184,7 @@ namespace airimayor.Host
             return Error(string.IsNullOrWhiteSpace(body) ? "bridge request failed" : body);
         }
 
-        private static (Dictionary<string, string> Query, string Body) BuildRequest(ToolDefinition tool, string argumentsJson)
+        private static Dictionary<string, string> BuildQuery(ToolDefinition tool, string argumentsJson)
         {
             var query = new Dictionary<string, string>(StringComparer.Ordinal);
             using (JsonDocument document = string.IsNullOrWhiteSpace(argumentsJson)
@@ -224,16 +217,7 @@ namespace airimayor.Host
                     }
                     query[spec.Key] = JsonValueToString(value);
                 }
-                string body = null;
-                if (tool.Body != null)
-                {
-                    if (!args.TryGetProperty(tool.Body, out JsonElement value) || value.ValueKind != JsonValueKind.String)
-                    {
-                        throw new FormatException($"Provide {tool.Body} as text.");
-                    }
-                    body = value.GetString();
-                }
-                return (query, body);
+                return query;
             }
         }
 

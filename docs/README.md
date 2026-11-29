@@ -64,10 +64,11 @@ Vocabulary: [`CONTEXT.md`](../CONTEXT.md). Current open work: [`open-work.md`](.
 | [0056-turn-focused-recording-workspace.md](./adr/0056-turn-focused-recording-workspace.md) | Turn-scoped replay and analysis in AIRI docking panes; native execution stays distinct from mayor turns |
 | [0057-repository-policy-checks.md](./adr/0057-repository-policy-checks.md) | Deterministic repository contracts and evidence-based semantic review through alint |
 | [0058-local-osm-city-geometry.md](./adr/0058-local-osm-city-geometry.md) | Local OSM district maps and bidirectional road and building geometry conversion |
-| [0059-coordinate-addressed-osm-editing.md](./adr/0059-coordinate-addressed-osm-editing.md) | Read and edit a live district as OSM by its city coordinates |
+| [0059-coordinate-addressed-osm-editing.md](./adr/0059-coordinate-addressed-osm-editing.md) | Coordinate-based native OSM editing. The district exchange was superseded by [0063](./adr/0063-single-city-osm.md). |
 | [0060-osm-first-city-tools.md](./adr/0060-osm-first-city-tools.md) | Local OSM for placed features and observations, with a separate catalog of construction assets |
 | [0061-read-only-city-map.md](./adr/0061-read-only-city-map.md) | Draw a city map with SkiaSharp from a city map snapshot |
 | [0062-osm-terrain-grading.md](./adr/0062-osm-terrain-grading.md) | Level terrain with a revision-checked local OSM edit |
+| [0063-single-city-osm.md](./adr/0063-single-city-osm.md) | Search and edit one ordinary city file, with native application on save |
 
 ## Guide
 

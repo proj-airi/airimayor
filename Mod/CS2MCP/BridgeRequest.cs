@@ -16,7 +16,6 @@ namespace CS2MCP
     {
         public string Path;
         public Dictionary<string, string> Query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        public string Body;
         public CancellationToken CancellationToken;
 
         /// <summary>Stopwatch timestamp when the request entered the queue.</summary>
@@ -76,6 +75,7 @@ namespace CS2MCP
     {
         public bool Success = true;
         public BridgeErrorKind? ErrorKind;
+        internal bool MayHaveChangedCity;
         public byte[] Body = Array.Empty<byte>();
 
         /// <summary>

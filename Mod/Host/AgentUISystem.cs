@@ -34,6 +34,7 @@ namespace airimayor.Host
         private IAgentSession m_Session;
         private SessionUpdate m_DeferredEvent;
         private int m_Reopen;
+        private bool m_OpenWhenCityMapReady;
 
         private void OnHeadApplied()
         {
@@ -116,13 +117,14 @@ namespace airimayor.Host
 
             ClearPointedPlaces();
             CloseSession();
-            OpenSession();
+            m_OpenWhenCityMapReady = true;
             ResetSessionState();
             PushState();
         }
 
         private void LeaveGameSession()
         {
+            m_OpenWhenCityMapReady = false;
             ClearPointedPlaces();
             CloseSession();
             ResetSessionState();
@@ -226,9 +228,9 @@ namespace airimayor.Host
             m_Session?.Cancel();
         }
 
-        private void OpenSession()
+        private void OpenSession(string cityMapDirectory)
         {
-            m_Session = AgentSessionHost.Current = AgentHead.Open(CityName());
+            m_Session = AgentSessionHost.Current = AgentHead.Open(CityName(), cityMapDirectory: cityMapDirectory);
             m_Session.Updated += OnAgentEvent;
             Mod.log.Info("agent session opened " + m_Session.Record.SessionId);
         }
@@ -301,7 +303,14 @@ namespace airimayor.Host
             if (Interlocked.Exchange(ref m_Reopen, 0) == 1 && IsInLoadedCity())
             {
                 CloseSession();
-                OpenSession();
+                m_OpenWhenCityMapReady = true;
+                ResetSessionState();
+            }
+            string cityMapDirectory = CS2MCP.BridgeSystem.Instance?.CityMapDirectory;
+            if (m_OpenWhenCityMapReady && cityMapDirectory != null && IsInLoadedCity())
+            {
+                m_OpenWhenCityMapReady = false;
+                OpenSession(cityMapDirectory);
                 ResetSessionState();
             }
             int processed = 0;

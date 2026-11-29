@@ -382,9 +382,12 @@ namespace CS2MCP
 
         private BridgeResponse TerrainFailure(BridgeErrorKind kind, string message)
         {
-            if (m_OsmTerrain.Strokes > 0)
+            bool applied = m_OsmTerrain.Strokes > 0;
+            if (applied)
                 message += " The city may have applied part of the terrain edit. Read the current ground before retrying.";
-            return BridgeResponse.Error(kind, message);
+            BridgeResponse response = BridgeResponse.Error(kind, message);
+            response.MayHaveChangedCity = applied;
+            return response;
         }
 
         private void StopOsmTerrain(BridgeErrorKind kind, string message)

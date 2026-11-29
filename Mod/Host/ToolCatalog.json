@@ -232,7 +232,7 @@
     },
     {
       "name": "query_osm",
-      "description": "Find existing buildings, administrative districts, roads, footways, tracks, utilities, stops and routes. Choose a network kind, road class, building use, service role or transport type. Read traffic, electricity load, road and utility connectivity, or route vehicles and usage. Pass a rectangle in city meters or omit all four bounds to search citywide. Results give bounds and OSM references when available. Use read_osm to obtain an editable district.",
+      "description": "Find existing buildings, administrative districts, roads, footways, tracks, utilities, stops and routes. Choose a network kind, road class, building use, service role or transport type. Read traffic, electricity load, road and utility connectivity, or route vehicles and usage. Pass a rectangle in city meters or omit all four bounds to search citywide. Results give bounds and OSM references when available.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -418,139 +418,6 @@
           "arg": "limit"
         }
       ],
-      "response": "json"
-    },
-    {
-      "name": "read_osm",
-      "description": "Read the complete editable OSM district for a rectangle in city meters. It includes roads, utilities, building lots, facility upgrades, zoning, operational areas, administrative boundaries, boarding points, passenger lines, trees and street furniture. Returns the OSM file and its revision. Use query_osm to locate places first.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "xMin": {
-            "type": "number",
-            "description": "West side of the district in city meters"
-          },
-          "zMin": {
-            "type": "number",
-            "description": "Minimum district Z in city meters"
-          },
-          "xMax": {
-            "type": "number",
-            "description": "East side of the district in city meters"
-          },
-          "zMax": {
-            "type": "number",
-            "description": "Maximum district Z in city meters"
-          }
-        },
-        "required": [
-          "xMin",
-          "zMin",
-          "xMax",
-          "zMax"
-        ]
-      },
-      "route": "/city/osm/read",
-      "query": [
-        {
-          "key": "xMin",
-          "arg": "xMin"
-        },
-        {
-          "key": "zMin",
-          "arg": "zMin"
-        },
-        {
-          "key": "xMax",
-          "arg": "xMax"
-        },
-        {
-          "key": "zMax",
-          "arg": "zMax"
-        }
-      ],
-      "response": "json"
-    },
-    {
-      "name": "edit_osm",
-      "description": "Edit a district using the bounds and revision from read_osm, with full OSM XML or an OsmChange patch. Roads share junction nodes. Use airimayor:curve for a cubic between two nodes and airimayor:prefab for an exact asset. Standalone benches and waste baskets use amenity=bench or amenity=waste_basket nodes. Set directional road upgrades, edit zoning or operational boundaries, or order platform members in a passenger route. Physical removal requires demolition permission. To level ground, add a closed way with area=yes, airimayor:terrain=level and airimayor:target_height in city meters. Preview the grading by itself, then use the returned terrain revision to apply it. A successful edit returns the district, its revision and the observed OsmChange from the game.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "xMin": {
-            "type": "number",
-            "description": "West side of the district in city meters"
-          },
-          "zMin": {
-            "type": "number",
-            "description": "Minimum district Z in city meters"
-          },
-          "xMax": {
-            "type": "number",
-            "description": "East side of the district in city meters"
-          },
-          "zMax": {
-            "type": "number",
-            "description": "Maximum district Z in city meters"
-          },
-          "revision": {
-            "type": "string",
-            "description": "District revision returned by read_osm"
-          },
-          "content": {
-            "type": "string",
-            "description": "Complete edited OSM XML or an OsmChange XML patch"
-          },
-          "preview": {
-            "type": "boolean",
-            "description": "Validate the complete proposal with the game before construction. Returns proposedChanges and facility upgrade placements with their previewed placement costs. Submit the same bounds, revision and patch with preview omitted to apply after review."
-          },
-          "terrain_revision": {
-            "type": "string",
-            "description": "Terrain revision from previewing this exact grading proposal. Required when applying a terrain edit."
-          }
-        },
-        "required": [
-          "xMin",
-          "zMin",
-          "xMax",
-          "zMax",
-          "revision",
-          "content"
-        ]
-      },
-      "route": "/city/osm/edit",
-      "query": [
-        {
-          "key": "xMin",
-          "arg": "xMin"
-        },
-        {
-          "key": "zMin",
-          "arg": "zMin"
-        },
-        {
-          "key": "xMax",
-          "arg": "xMax"
-        },
-        {
-          "key": "zMax",
-          "arg": "zMax"
-        },
-        {
-          "key": "revision",
-          "arg": "revision"
-        },
-        {
-          "key": "preview",
-          "arg": "preview"
-        },
-        {
-          "key": "terrainRevision",
-          "arg": "terrain_revision"
-        }
-      ],
-      "body": "content",
       "response": "json"
     },
     {
@@ -845,17 +712,17 @@
     },
     {
       "name": "inspect_operational_area",
-      "description": "Inspect landfill storage or specialized-industry extraction. Returns the facility's perimeter, surface area, capacity and resource requirements. Use index+version from query_osm. To expand the area, read its district with read_osm and draw its expanded perimeter with edit_osm.",
+      "description": "Inspect landfill storage or specialized-industry extraction. Returns the facility's perimeter, surface area, capacity and resource requirements. Supply the building index and version. To expand the area, edit its perimeter in city.osm.",
       "parameters": {
         "type": "object",
         "properties": {
           "index": {
             "type": "integer",
-            "description": "Building entity index from query_osm"
+            "description": "Index of the existing building"
           },
           "version": {
             "type": "integer",
-            "description": "Building entity version from query_osm"
+            "description": "Version of the existing building"
           }
         },
         "required": [
@@ -878,17 +745,17 @@
     },
     {
       "name": "list_facility_upgrades",
-      "description": "List the upgrades for a building from query_osm, including their exact names, availability, installation and service state. To install an upgrade, add airimayor:facility_upgrade:<exact name>=yes to the existing building way in edit_osm.",
+      "description": "List a building's facility upgrades with their exact names, availability, installation and service state. To install one, add airimayor:facility_upgrade:<exact name>=yes to the building way in city.osm.",
       "parameters": {
         "type": "object",
         "properties": {
           "index": {
             "type": "integer",
-            "description": "Building entity index from query_osm"
+            "description": "Index of the existing building"
           },
           "version": {
             "type": "integer",
-            "description": "Building entity version from query_osm"
+            "description": "Version of the existing building"
           }
         },
         "required": [
@@ -917,11 +784,11 @@
         "properties": {
           "index": {
             "type": "integer",
-            "description": "Building entity index from query_osm"
+            "description": "Index of the existing building"
           },
           "version": {
             "type": "integer",
-            "description": "Building entity version from query_osm"
+            "description": "Version of the existing building"
           },
           "upgrade": {
             "type": "string",
@@ -962,7 +829,7 @@
     },
     {
       "name": "list_zone_types",
-      "description": "All zone TYPES (residential low/medium/high, commercial, industrial, office...) with internal name, area type and locked state. Small type list (not painted cells); use get_zone_counts for per-type cell counts. Use the exact name on an airimayor:zone area in edit_osm.",
+      "description": "All zone TYPES (residential low/medium/high, commercial, industrial, office...) with internal name, area type and locked state. Small type list (not painted cells); use get_zone_counts for per-type cell counts. Use the exact name on an airimayor:zone area in city.osm.",
       "parameters": {
         "type": "object",
         "properties": {},
