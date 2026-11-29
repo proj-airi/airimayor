@@ -333,19 +333,10 @@ namespace CS2MCP
 
         private bool IsFacilityObjectUpgrade(Entity upgradePrefab)
         {
-            if (!EntityManager.HasComponent<ServiceUpgradeData>(upgradePrefab)
-                || !EntityManager.HasComponent<PlaceableObjectData>(upgradePrefab))
-            {
-                return false;
-            }
-            if (EntityManager.HasComponent<NetGeometryData>(upgradePrefab)
-                && !EntityManager.HasComponent<BuildingData>(upgradePrefab)
-                && !EntityManager.HasComponent<BuildingExtensionData>(upgradePrefab))
-            {
-                return false;
-            }
-            return EntityManager.HasComponent<BuildingData>(upgradePrefab)
-                || EntityManager.HasComponent<BuildingExtensionData>(upgradePrefab);
+            return EntityManager.HasComponent<ServiceUpgradeData>(upgradePrefab)
+                && (EntityManager.HasComponent<BuildingExtensionData>(upgradePrefab)
+                    || (EntityManager.HasComponent<BuildingData>(upgradePrefab)
+                        && EntityManager.HasComponent<PlaceableObjectData>(upgradePrefab)));
         }
 
         private bool UpgradeBelongsToBuilding(Entity buildingPrefab, Entity upgradePrefab)
