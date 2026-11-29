@@ -155,7 +155,7 @@ namespace CS2MCP
                         throw new FormatException($"Way {editedWay.Id} cannot change its kind while retaining its city identity.");
                     }
                     var asset = changedRoadAssets[editedWay.Id];
-                    AddOsmRoadCourses(originalWay, editedWay, original, asset.Prefab, asset.Reverse, road, target, deckNodes, bounds, ref terrain, roads);
+                    AddOsmRoadCourses(originalWay, editedWay, original, asset.Prefab, asset.Reverse, road, before, target, deckNodes, bounds, ref terrain, roads);
                 }
                 else if (targetBuildings.TryGetValue(editedWay.Id, out CityOsmBuilding building) && !wasRoad)
                 {
@@ -337,7 +337,7 @@ namespace CS2MCP
         }
 
         private void AddOsmRoadCourses(OsmWay originalWay, OsmWay way, Entity original, Entity prefab,
-            bool reverse, CityOsmRoad road, CityOsmGeometry target, HashSet<long> raisedNodes, float4 bounds,
+            bool reverse, CityOsmRoad road, OsmDocument before, CityOsmGeometry target, HashSet<long> raisedNodes, float4 bounds,
             ref TerrainHeightData terrain, List<OsmRoadPlacement> placements)
         {
             bool isUtility = CityOsm.IsUtility(way);
@@ -355,7 +355,12 @@ namespace CS2MCP
             CompositionFlags added = requested & ~previous;
             if (roadUpgrades && added != default) CheckOsmRoadUpgrades(way.Id, prefab, added);
             MapGrade? grade = isUtility ? (MapGrade?)null : OsmRoadGrade(way);
-            bool explicitHeights = way.NodeIds.Any(id => target.Document.Nodes[id].Tags.ContainsKey("ele"));
+            bool explicitHeights = way.NodeIds.Any(id =>
+            {
+                OsmNode node = target.Document.Nodes[id];
+                return node.Tags.ContainsKey("ele") && (originalWay != null || !before.Nodes.TryGetValue(id, out OsmNode originalNode)
+                    || CityOsm.Position(originalNode).y != CityOsm.Position(node).y);
+            });
             int start = 0;
             foreach (CityOsmSection section in road.Sections)
             {

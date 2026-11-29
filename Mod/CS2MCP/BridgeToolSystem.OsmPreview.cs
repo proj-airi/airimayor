@@ -138,7 +138,7 @@ namespace CS2MCP
                     Edge edge = EntityManager.GetComponentData<Edge>(candidate);
                     if (nextNode != Entity.Null && edge.m_Start != nextNode) continue;
                     Bezier4x3 curve = EntityManager.GetComponentData<Curve>(candidate).m_Bezier;
-                    if (!MatchesCourseSpan(expected, curve, progress, out float next)) continue;
+                    if (!MatchesCourseSpan(expected, curve, progress, matchHeight: !road.Ground, out float next)) continue;
                     if (found != Entity.Null) throw new InvalidOperationException("Ambiguous street or utility route for OSM way " + road.WayId + ".");
                     found = candidate;
                     end = next;
@@ -175,18 +175,18 @@ namespace CS2MCP
             if (!foundOriginal) throw new InvalidOperationException("The preview did not replace the original OSM way " + road.WayId + ".");
         }
 
-        private static bool MatchesCourseSpan(Bezier4x3 expected, Bezier4x3 actual, float start, out float end)
+        private static bool MatchesCourseSpan(Bezier4x3 expected, Bezier4x3 actual, float start, bool matchHeight, out float end)
         {
             end = start;
             float3 startPosition = MathUtils.Position(expected, start);
-            if (math.distance(actual.a.xz, startPosition.xz) > 0.5f || math.abs(actual.a.y - startPosition.y) > 1f)
+            if (math.distance(actual.a.xz, startPosition.xz) > 0.5f || (matchHeight && math.abs(actual.a.y - startPosition.y) > 1f))
                 return false;
             for (int i = 1; i <= 4; i++)
             {
                 float3 point = MathUtils.Position(actual, i * 0.25f);
                 float distance = MathUtils.Distance(expected.xz, point.xz, out float t);
                 if (i == 4 && math.distance(point.xz, expected.d.xz) <= 0.5f) t = 1f;
-                if (distance > 0.5f || t <= end || math.abs(point.y - MathUtils.Position(expected, t).y) > 1f)
+                if (distance > 0.5f || t <= end || (matchHeight && math.abs(point.y - MathUtils.Position(expected, t).y) > 1f))
                     return false;
                 end = t;
             }
