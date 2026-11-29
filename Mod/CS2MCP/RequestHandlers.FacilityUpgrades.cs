@@ -169,7 +169,7 @@ namespace CS2MCP
                     installed = true,
                     building = GetEntityPrefabName(prefabSystem, building),
                     entity = new { index = building.Index, version = building.Version },
-                    note = "toggled Out of Service, the same as the building info panel",
+                    note = enabled ? "upgrade returned to service" : "upgrade taken out of service",
                 });
             }
 
