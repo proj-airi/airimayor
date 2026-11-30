@@ -159,7 +159,7 @@ A building, road, pipe, cable, or ground point the player marked from the city v
 _Avoid_: a pin drawn on the map, a prop, a tool the Agent calls, a district, a Move It selection that relocates the object
 
 **Clip**:
-A place named inside a message that moves the camera on click. The player sends clips as cards on the message; the Agent writes them inline, and the chat renders both the same way.
+A place in a message that moves the camera on click. The player sends clips as cards on the message. The mayor names them inline.
 _Avoid_: an attachment row, a second copy of the place list, a persistent highlight
 
 **MAP_TEXT**:

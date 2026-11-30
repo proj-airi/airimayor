@@ -18,11 +18,6 @@ namespace airimayor.Agent
                 entries.Add(new JsonObject { ["content"] = content, ["priority"] = priority, ["status"] = status, });
             }
 
-            if (entries.Count == 0)
-            {
-                return "";
-            }
-
             return new JsonObject
             {
                 ["entries"] = entries,

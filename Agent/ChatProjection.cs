@@ -79,7 +79,11 @@ namespace airimayor.Agent
                 else if (update.Kind == "turn")
                     m_Assistant = null;
                 if (m_Rows.Count > 200)
-                    m_Rows.RemoveRange(0, m_Rows.Count - 200);
+                {
+                    if (ReferenceEquals(m_Rows[0], m_Assistant))
+                        m_Assistant = null;
+                    m_Rows.RemoveAt(0);
+                }
             }
 
             Updated?.Invoke(update);

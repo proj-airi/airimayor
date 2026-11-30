@@ -40,7 +40,8 @@ const settleRunningTools = (lines: ChatLine[], state: ToolRowState): ChatLine[] 
 export function hydrateTranscript(messages: StateMessage[]): Transcript {
   const lines: ChatLine[] = [];
   messages.forEach((message) => {
-    const text = (message.text ?? "").trim();
+    const rawText = message.text ?? "";
+    const text = rawText.trim();
     const places = readPlaces(message.places);
     if (message.role === "tool") {
       lines.push({
@@ -62,7 +63,7 @@ export function hydrateTranscript(messages: StateMessage[]): Transcript {
     } else if (message.role === "error") {
       lines.push({ id: lines.length, kind: "error", text });
     } else {
-      lines.push({ id: lines.length, kind: "assistant", text, streaming: false });
+      lines.push({ id: lines.length, kind: "assistant", text: truncate(rawText), streaming: false });
     }
   });
   return { lines, nextId: lines.length };

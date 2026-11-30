@@ -48,6 +48,7 @@ namespace airimayor.Host
         private Connection m_Connection;
         private SessionId m_AcpSessionId;
         private CancellationTokenSource m_Turn;
+        private int m_TurnMessageStart;
         private string m_PlanJson = "";
         private string m_Command = "";
         private string m_McpExecutable;
@@ -469,6 +470,10 @@ namespace airimayor.Host
 
         private Stopwatch BeginTurn(string text)
         {
+            lock (m_Lock)
+            {
+                m_TurnMessageStart = m_Messages.Count;
+            }
             lock (m_TurnReply)
             {
                 m_TurnReply.Clear();
@@ -794,7 +799,7 @@ namespace airimayor.Host
             }
             lock (m_Lock)
             {
-                if (m_Messages.Count > 0 && m_Messages[m_Messages.Count - 1].Role == "assistant")
+                if (m_Messages.Count > m_TurnMessageStart && m_Messages[m_Messages.Count - 1].Role == "assistant")
                 {
                     m_Messages[m_Messages.Count - 1].Text += text;
                     return;

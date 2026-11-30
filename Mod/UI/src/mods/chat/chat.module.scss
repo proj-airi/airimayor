@@ -4,6 +4,11 @@
 // stylesheets (live DOM probe showed transparent computed values), so the
 // RoadBuilder-style var(--theme, fallback) recipe renders invisible here.
 
+$panelInset: 10rem;
+$scrollGutter: 16rem;
+$cardInsetBlock: 6rem;
+$cardInsetInline: 8rem;
+
 .dock {
   position: absolute;
   width: 330rem;
@@ -137,7 +142,7 @@
   display: flex;
   align-items: center;
   gap: 6rem;
-  padding: 6rem 10rem;
+  padding: $cardInsetBlock ($panelInset + $scrollGutter) $cardInsetBlock $panelInset;
   font-size: 12rem;
   color: #cfd6e4;
   background-color: rgba(10, 13, 18, 0.94);
@@ -155,6 +160,8 @@
 }
 
 .statusText {
+  flex: 0 1 auto;
+  min-width: 0;
   text-transform: uppercase;
   font-size: 12rem;
   color: #7ea6e0;
@@ -174,9 +181,8 @@
 .planStrip {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 4rem;
-  padding: 6rem 10rem;
+  flex: 0 1 auto;
+  min-height: 0;
   font-size: 12rem;
   color: #cfd6e4;
   background-color: rgba(10, 13, 18, 0.94);
@@ -185,20 +191,36 @@
   border-bottom-color: rgba(70, 120, 200, 0.5);
 }
 
+.planList {
+  flex: 0 1 auto;
+  max-height: 116rem;
+  min-height: 0;
+}
+
+.planEntries,
+.planEmpty {
+  padding: $cardInsetBlock $panelInset;
+}
+
+.planEntries {
+  display: flex;
+  flex-direction: column;
+  gap: 6rem;
+}
+
 .planEntry {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8rem;
 }
 
 .planContent {
   display: block;
   flex: 1 1 0%;
-  width: 0;
+  min-width: 0;
   color: #eef2f9;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .planPriority {
@@ -234,10 +256,18 @@
 }
 
 .messageList {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 1 96rem;
+  min-height: 48rem;
+  min-width: 0;
   width: 100%;
-  margin: 6rem 0;
+}
+
+.messageRows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8rem;
+  padding: 10rem $panelInset;
 }
 
 .emptyHint {
@@ -249,8 +279,8 @@
 }
 
 .messageRow {
-  margin: 4rem 10rem;
-  padding: 6rem 8rem;
+  min-width: 0;
+  padding: $cardInsetBlock $cardInsetInline;
   border-radius: 4rem;
   font-size: 13rem;
   line-height: 1.4;
@@ -265,35 +295,144 @@
   margin-bottom: 2rem;
 }
 
-.messageText {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
+.messageText,
+.markdown {
+  min-width: 0;
   color: #eef2f9;
 }
 
-// A span is a row in Gameface, so a chip in the text stretches to the
-// message height. These runs wrap like words and the chip stays inline.
-.messageFlow {
+.messageText,
+.toolExpanded .toolName,
+.toolPre,
+.markdownCodeBlock {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.markdown,
+.markdownQuote,
+.markdownItemBody,
+.markdownList {
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  width: 100%;
+  flex-direction: column;
+  gap: 6rem;
+  min-width: 0;
 }
 
-.inlineRun {
+.markdownParagraph,
+.markdownHeading {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.markdownHeading {
+  font-size: 14rem;
+  font-weight: 700;
+}
+
+.markdownHeading[aria-level="1"],
+.markdownHeading[aria-level="2"] {
+  font-size: 16rem;
+}
+
+.markdownQuote {
+  padding-left: 8rem;
+  border-left: 2rem solid #7893b6;
+  color: #c5d1e3;
+}
+
+.markdownRule {
+  height: 1rem;
+  background-color: #7893b6;
+}
+
+.markdownItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 5rem;
+  min-width: 0;
+}
+
+.markdownItemBody {
+  flex: 1 1 0%;
+}
+
+.markdownMarker,
+.markdownCheckbox {
   flex: 0 0 auto;
-  white-space: pre;
+  color: #a5bddb;
 }
 
-.lineBreak {
-  flex: 0 0 100%;
-  width: 100%;
-  height: 0;
+.markdownCheckbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12rem;
+  height: 12rem;
+  margin-top: 3rem;
+  border: 1rem solid #7893b6;
+  border-radius: 2rem;
+  font-size: 10rem;
 }
 
-.lineBreak + .lineBreak {
-  height: 1.4em;
+.markdownCheckbox[aria-checked="true"] {
+  color: #eef2f9;
+  border-color: #4caf6d;
+  background-color: #356449;
+}
+
+.markdownTableViewport {
+  min-width: 0;
+}
+
+.markdownTable {
+  display: flex;
+  flex-direction: column;
+}
+
+.markdownTableRow {
+  display: flex;
+}
+
+.markdownCell {
+  flex: 1 1 0%;
+  min-width: 64rem;
+  padding: 4rem 6rem;
+  background-color: rgba(0, 0, 0, 0.18);
+  border: 1rem solid rgba(180, 202, 232, 0.25);
+}
+
+.markdownCell[role="columnheader"] {
+  font-weight: 700;
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+.markdownInlineCode,
+.markdownCodeBlock {
+  font-family: monospace;
+  color: #d8e9ff;
+}
+
+.markdownCodeBlock {
+  padding: 5rem 7rem;
+  border-radius: 3rem;
+  background-color: rgba(0, 0, 0, 0.35);
+}
+
+.markdownStrike {
+  text-decoration: line-through;
+}
+
+.markdownLink,
+.markdownPlace {
+  color: #8ed9fc;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.markdownPlace {
+  color: #e0a63c;
 }
 
 .userRow {
@@ -312,8 +451,7 @@
   display: flex;
   align-items: center;
   gap: 4rem;
-  margin: 4rem 10rem;
-  padding: 6rem 8rem;
+  padding: $cardInsetBlock $cardInsetInline;
   font-size: 13rem;
   color: #cfd6e4;
   opacity: 0.75;
@@ -337,7 +475,7 @@
 }
 
 .toolRow {
-  margin: 4rem 10rem;
+  min-width: 0;
   border-radius: 4rem;
   background-color: rgba(255, 255, 255, 0.07);
   font-size: 12rem;
@@ -347,7 +485,7 @@
   display: flex;
   align-items: center;
   gap: 6rem;
-  padding: 6rem 8rem;
+  padding: $cardInsetBlock $cardInsetInline;
   border-radius: 4rem;
   cursor: pointer;
   transition: background-color 0.15s;
@@ -391,6 +529,9 @@
 }
 
 .toolName {
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
   font-family: monospace;
   color: #eef2f9;
   white-space: nowrap;
@@ -398,8 +539,11 @@
   text-overflow: ellipsis;
 }
 
+.toolExpanded {
+  align-items: flex-start;
+}
+
 .toolState {
-  margin-left: auto;
   flex: 0 0 auto;
   color: #9aa3b5;
   text-transform: uppercase;
@@ -422,7 +566,7 @@
 
 .toolBody {
   display: block;
-  padding: 0 8rem 6rem 8rem;
+  padding: 0 $cardInsetInline $cardInsetBlock;
 }
 
 .toolSectionLabel {
@@ -438,8 +582,6 @@
   padding: 4rem 6rem;
   max-height: 120rem;
   overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
   font-family: monospace;
   font-size: 11rem;
   background-color: rgba(0, 0, 0, 0.35);
@@ -461,7 +603,7 @@
 
 .composer {
   position: relative;
-  padding: 8rem 10rem 10rem 10rem;
+  padding: 8rem ($panelInset + $scrollGutter) $panelInset $panelInset;
   background-color: rgba(10, 13, 18, 0.94);
   border-top-style: solid;
   border-top-width: 1rem;
@@ -512,14 +654,14 @@
 
 .composerActions {
   position: absolute;
-  right: 18rem;
+  right: $panelInset + $scrollGutter + 8rem;
   bottom: 18rem;
   display: flex;
 }
 
 .placeButtonWrap {
   position: absolute;
-  left: 18rem;
+  left: $panelInset + 8rem;
   bottom: 18rem;
   display: flex;
 }
@@ -571,7 +713,8 @@
 .clipInline {
   display: inline-flex;
   flex-direction: row;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   align-self: center;
   align-items: center;
   margin: 0 4rem;
@@ -582,7 +725,7 @@
   color: #20180a;
   font-size: 11rem;
   line-height: 1.4;
-  white-space: nowrap;
+  overflow-wrap: break-word;
   cursor: pointer;
 }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
@@ -99,9 +100,23 @@ namespace airimayor.Host
                 "framePlace",
                 OnFramePlace,
                 ValueReaders.Create<string>()));
+            AddBinding(new TriggerBinding<string>(
+                Group,
+                "openLink",
+                OnOpenLink,
+                ValueReaders.Create<string>()));
 
             Setting.HeadApplied += OnHeadApplied;
             PushState();
+        }
+
+        private static void OnOpenLink(string url)
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out Uri address) &&
+                (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp))
+            {
+                UnityEngine.Application.OpenURL(address.AbsoluteUri);
+            }
         }
 
         [Preserve]

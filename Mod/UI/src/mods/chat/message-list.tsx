@@ -2,7 +2,7 @@
 // only while the player is already near the bottom, so reading history up
 // above is never yanked away.
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Scrollable } from "cs2/ui";
 import type { ChatLine } from "./chat-types";
 import { useChatText } from "./locale";
@@ -21,14 +21,17 @@ export const MessageList = ({ lines, busy }: MessageListProps) => {
   // Scrollable forwards its ref to the scroll container; the game no longer
   // exports a ScrollController class to reach it through.
   const listRef = useRef<HTMLDivElement | null>(null);
+  const followBottom = useRef(true);
+  const rememberScrollPosition = useCallback(() => {
+    const view = listRef.current;
+    if (view) {
+      followBottom.current = view.scrollHeight - view.scrollTop - view.clientHeight < nearBottomMargin;
+    }
+  }, []);
 
   useEffect(() => {
     const view = listRef.current;
-    if (!view) {
-      return;
-    }
-    const distance = view.scrollHeight - view.scrollTop - view.clientHeight;
-    if (distance < nearBottomMargin) {
+    if (view && followBottom.current) {
       view.scrollTop = view.scrollHeight;
     }
   }, [lines]);
@@ -41,25 +44,33 @@ export const MessageList = ({ lines, busy }: MessageListProps) => {
       (last.kind === "assistant" && !last.streaming && last.text.trim().length === 0));
 
   return (
-    <Scrollable vertical trackVisibility="scrollable" className={styles.messageList} ref={listRef}>
-      {lines.length === 0 && !busy ? (
-        <div className={styles.emptyHint}>
-          {text("Empty", "Ask AIRI to build, zone, or fix city services.")}
-        </div>
-      ) : null}
-      {lines.map((line) => (
-        <MessageRow key={line.id} line={line} />
-      ))}
-      {showThinking ? (
-        <div className={styles.thinkingRow} role="status">
-          <span>{text("Thinking", "Thinking")}</span>
-          <span className={styles.thinkingDots}>
-            <span>.</span>
-            <span>.</span>
-            <span>.</span>
-          </span>
-        </div>
-      ) : null}
+    <Scrollable
+      vertical
+      trackVisibility="reserve"
+      className={styles.messageList}
+      ref={listRef}
+      onScroll={rememberScrollPosition}
+    >
+      <div className={styles.messageRows}>
+        {lines.length === 0 && !busy ? (
+          <div className={styles.emptyHint}>
+            {text("Empty", "Ask AIRI to build, zone, or fix city services.")}
+          </div>
+        ) : null}
+        {lines.map((line) => (
+          <MessageRow key={line.id} line={line} />
+        ))}
+        {showThinking ? (
+          <div className={styles.thinkingRow} role="status">
+            <span>{text("Thinking", "Thinking")}</span>
+            <span className={styles.thinkingDots}>
+              <span>.</span>
+              <span>.</span>
+              <span>.</span>
+            </span>
+          </div>
+        ) : null}
+      </div>
     </Scrollable>
   );
 };

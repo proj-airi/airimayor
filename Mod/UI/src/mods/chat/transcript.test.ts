@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyWireEvent, emptyTranscript } from "./transcript.ts";
+import { applyWireEvent, emptyTranscript, hydrateTranscript } from "./transcript.ts";
 
 let merged = emptyTranscript;
 merged = applyWireEvent(merged, {
@@ -70,3 +70,7 @@ if (pointedLine.kind === "user") {
   assert.equal(pointedLine.places[0].name, "Point 1");
   assert.equal(pointedLine.places[0].x, 455);
 }
+
+assert.deepEqual(hydrateTranscript([{ role: "assistant", tool: null, text: "    find Main Street\n" }]).lines, [
+  { id: 0, kind: "assistant", text: "    find Main Street\n", streaming: false },
+]);
