@@ -76,7 +76,6 @@ namespace airimayor.Agent
                     var row = m_Rows.LastOrDefault(item => (string)item["role"] == "city_receipt" && (string)item["callId"] == update.CallId);
                     if (row == null)
                     {
-                        m_Assistant = null;
                         row = new JsonObject
                         {
                             ["role"] = "city_receipt",
@@ -96,7 +95,11 @@ namespace airimayor.Agent
                 else if (update.Kind == "turn")
                     m_Assistant = null;
                 if (m_Rows.Count > 200)
-                    m_Rows.RemoveRange(0, m_Rows.Count - 200);
+                {
+                    if (ReferenceEquals(m_Rows[0], m_Assistant))
+                        m_Assistant = null;
+                    m_Rows.RemoveAt(0);
+                }
             }
 
             Updated?.Invoke(update);

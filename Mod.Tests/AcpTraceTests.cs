@@ -9,6 +9,68 @@ namespace airimayor.Tests
     public sealed class AcpTraceTests
     {
         [Fact]
+        public async Task External_plan_updates_replace_and_clear_the_plan()
+        {
+            using var session = new AcpSession(null, "City work.", () => false,
+                new AcpRegistry(Path.GetTempPath()), "sample", null, Path.GetTempPath(),
+                new SessionRecordOptions(), null);
+            var updates = new List<string>();
+            session.Updated += update =>
+            {
+                if (update.Kind == "plan") updates.Add(update.Text);
+            };
+
+            await session.SessionUpdateAsync(new SessionNotification
+            {
+                SessionId = "external-session",
+                Update = new Plan
+                {
+                    Entries = new[]
+                    {
+                        new PlanEntry { Content = "Check the road", Priority = PlanEntryPriority.High, Status = PlanEntryStatus.InProgress },
+                        new PlanEntry { Content = "Inspect the bridge", Priority = PlanEntryPriority.Low, Status = PlanEntryStatus.Pending },
+                    },
+                },
+            });
+            JsonArray current = JsonNode.Parse(session.ChatStateJson())["plan"]["entries"].AsArray();
+            Assert.Equal(new[] { "Check the road", "Inspect the bridge" }, current.Select(entry => (string)entry["content"]));
+            Assert.Equal("high", (string)current[0]["priority"]);
+            Assert.Equal("in_progress", (string)current[0]["status"]);
+
+            await session.SessionUpdateAsync(new SessionNotification
+            {
+                SessionId = "external-session",
+                Update = new Plan { Entries = Array.Empty<PlanEntry>() },
+            });
+            Assert.Empty(JsonNode.Parse(session.ChatStateJson())["plan"]["entries"].AsArray());
+            Assert.Equal(2, updates.Count);
+            Assert.Empty(JsonNode.Parse(updates[1])["entries"].AsArray());
+        }
+
+        [Fact]
+        public async Task A_city_receipt_keeps_the_streamed_reply_together_in_the_snapshot()
+        {
+            using var session = new AcpSession(null, "City work.", () => false,
+                new AcpRegistry(Path.GetTempPath()), "sample", null, Path.GetTempPath(),
+                new SessionRecordOptions(), null);
+
+            Task AppendTextAsync(string text) => session.SessionUpdateAsync(new SessionNotification
+            {
+                SessionId = "external-session",
+                Update = new SessionUpdateAgentMessageChunk { Content = new TextContent { Text = text } },
+            });
+
+            await AppendTextAsync("Updated `city");
+            session.CityFileReceipt("edit-1", "pending", "Checking the road.");
+            await AppendTextAsync(".osm`.");
+
+            JsonArray rows = JsonNode.Parse(session.ChatStateJson())["messages"].AsArray();
+            Assert.Equal(new[] { "assistant", "city_receipt" }, rows.Select(row => (string)row["role"]));
+            Assert.Equal("Updated `city.osm`.", (string)rows[0]["text"]);
+            Assert.Equal("Checking the road.", (string)rows[1]["text"]);
+        }
+
+        [Fact]
         public async Task Input_stop_and_protocol_updates_are_durable_without_a_model_completion()
         {
             string root = Path.Combine(Path.GetTempPath(), "airimayor-acp-trace-" + Guid.NewGuid().ToString("N"));

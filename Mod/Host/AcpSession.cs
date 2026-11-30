@@ -48,6 +48,7 @@ namespace airimayor.Host
         private Connection m_Connection;
         private SessionId m_AcpSessionId;
         private CancellationTokenSource m_Turn;
+        private int m_TurnMessageStart;
         private string m_PlanJson = "";
         private string m_Command = "";
         private string m_McpExecutable;
@@ -497,6 +498,10 @@ namespace airimayor.Host
 
         private Stopwatch BeginTurn(string text)
         {
+            lock (m_Lock)
+            {
+                m_TurnMessageStart = m_Messages.Count;
+            }
             lock (m_TurnReply)
             {
                 m_TurnReply.Clear();
@@ -820,10 +825,17 @@ namespace airimayor.Host
             }
             lock (m_Lock)
             {
-                if (m_Messages.Count > 0 && m_Messages[m_Messages.Count - 1].Role == "assistant")
+                for (int index = m_Messages.Count - 1; index >= m_TurnMessageStart; index--)
                 {
-                    m_Messages[m_Messages.Count - 1].Text += text;
-                    return;
+                    SnapshotMessage row = m_Messages[index];
+                    if (row.Role == CityFileReceiptMessage.Kind)
+                        continue;
+                    if (row.Role == "assistant")
+                    {
+                        row.Text += text;
+                        return;
+                    }
+                    break;
                 }
                 m_Messages.Add(new SnapshotMessage { Role = "assistant", Text = text });
             }

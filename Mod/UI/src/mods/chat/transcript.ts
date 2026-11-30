@@ -53,7 +53,8 @@ const cityReceiptState = (status: string | undefined): CityReceiptState => {
 export function hydrateTranscript(messages: StateMessage[]): Transcript {
   const lines: ChatLine[] = [];
   messages.forEach((message) => {
-    const text = (message.text ?? "").trim();
+    const rawText = message.text ?? "";
+    const text = rawText.trim();
     const places = readPlaces(message.places);
     if (message.role === "city_receipt") {
       if (message.callId) {
@@ -87,7 +88,7 @@ export function hydrateTranscript(messages: StateMessage[]): Transcript {
     } else if (message.role === "error") {
       lines.push({ id: lines.length, kind: "error", text });
     } else {
-      lines.push({ id: lines.length, kind: "assistant", text, streaming: false });
+      lines.push({ id: lines.length, kind: "assistant", text: truncate(rawText), streaming: false });
     }
   });
   return { lines, nextId: lines.length };
@@ -164,9 +165,13 @@ export function applyWireEvent(
         return transcript;
       }
       const lines = [...transcript.lines];
-      const last = lines[lines.length - 1];
+      let index = lines.length - 1;
+      while (lines[index]?.kind === "city_receipt") {
+        index--;
+      }
+      const last = lines[index];
       if (last && last.kind === "assistant" && last.streaming) {
-        lines[lines.length - 1] = { ...last, text: truncate(last.text + text) };
+        lines[index] = { ...last, text: truncate(last.text + text) };
         return { ...transcript, lines };
       }
       return push(transcript, lines, (id) => ({
@@ -192,7 +197,7 @@ export function applyWireEvent(
         (line) => line.kind === "city_receipt" && line.callId === callId,
       );
       if (index < 0) {
-        return push(transcript, finalizeStreaming(transcript.lines), receipt);
+        return push(transcript, transcript.lines, receipt);
       }
       const lines = [...transcript.lines];
       lines[index] = receipt(lines[index].id);

@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { ChatLine, CityReceiptState, ToolRowState } from "./chat-types";
 import { Icon } from "@iconify/react";
 import altArrowDownBoldDuotone from "@iconify-icons/solar/alt-arrow-down-bold-duotone";
 import { useChatText } from "./locale";
 import { jpegPixelSize } from "./jpeg-size";
-import { parseMessageClips, splitInlineRuns } from "./clips";
+import { MessageMarkdown } from "./message-markdown";
 import { framePointedPlace } from "mods/bindings";
 import type { PointedPlace } from "./place";
 import styles from "./chat.module.scss";
@@ -21,17 +21,6 @@ const toolDotClass = (state: ToolRowState): string => {
       return styles.dotInterrupted;
   }
 };
-
-const inlineRuns = (text: string, key: string) =>
-  splitInlineRuns(text).map((run, index) =>
-    run.kind === "break" ? (
-      <span key={`${key}:${index}`} className={styles.lineBreak} />
-    ) : (
-      <span key={`${key}:${index}`} className={styles.inlineRun}>
-        {run.text}
-      </span>
-    ),
-  );
 
 const roleClass = (kind: ChatLine["kind"]): string => {
   switch (kind) {
@@ -91,11 +80,11 @@ const ToolRow = ({ line }: { line: Extract<ChatLine, { kind: "tool" }> }) => {
   return (
     <div className={styles.toolRow}>
       <div
-        className={styles.toolHeader}
-        onClick={() => setExpanded(!expanded)}
+        className={expanded ? `${styles.toolHeader} ${styles.toolExpanded}` : styles.toolHeader}
+        onClick={() => setExpanded((current) => !current)}
       >
         <span className={`${styles.toolDot} ${toolDotClass(line.state)}`} />
-        <span className={styles.toolName}>{line.name}</span>
+        <span className={styles.toolName} title={line.name}>{line.name}</span>
         <span className={styles.toolState}>{stateLabel[line.state]}</span>
         <span
           className={styles.toolChevron}
@@ -111,14 +100,14 @@ const ToolRow = ({ line }: { line: Extract<ChatLine, { kind: "tool" }> }) => {
           {line.args ? (
             <>
               <div className={styles.toolSectionLabel}>{text("Tool.Arguments", "Arguments")}</div>
-              <pre className={styles.toolPre}>{line.args}</pre>
+              <div className={styles.toolPre}>{line.args}</div>
             </>
           ) : null}
           <div className={styles.toolSectionLabel}>{text("Tool.Result", "Result")}</div>
           {line.image ? (
             <ToolImage src={line.image} alt={line.name} />
           ) : null}
-          <pre className={styles.toolPre}>{line.result ?? text("Tool.NoResult", "No result yet.")}</pre>
+          <div className={styles.toolPre}>{line.result ?? text("Tool.NoResult", "No result yet.")}</div>
         </div>
       ) : null}
     </div>
@@ -146,15 +135,13 @@ const CityReceiptRow = ({ line }: { line: Extract<ChatLine, { kind: "city_receip
         <span className={styles.toolState}>{text(appearance.key, appearance.label)}</span>
       </div>
       {line.text ? (
-        <span className={`${styles.messageText} ${styles.messageFlow}`}>
-          {inlineRuns(line.text, "receipt")}
-        </span>
+        <div className={styles.messageText}>{line.text}</div>
       ) : null}
     </div>
   );
 };
 
-export const MessageRow = ({ line }: { line: ChatLine }) => {
+export const MessageRow = memo(({ line }: { line: ChatLine }) => {
   const text = useChatText();
   if (line.kind === "tool") {
     return <ToolRow line={line} />;
@@ -188,30 +175,11 @@ export const MessageRow = ({ line }: { line: ChatLine }) => {
           ))}
         </span>
       ) : null}
-      {line.kind === "user" && line.text.length > 0 ? (
-        <span className={styles.messageText}>{line.text}</span>
-      ) : null}
-      {line.kind !== "user" ? (
-        <span className={`${styles.messageText} ${styles.messageFlow}`}>
-          {parseMessageClips(line.text).map((segment, index) =>
-            segment.kind === "text" ? (
-              inlineRuns(segment.text, String(index))
-            ) : (
-              <span
-                key={segment.place.id}
-                role="button"
-                className={styles.clipInline}
-                onClick={() => frame(segment.place)}
-              >
-                {segment.place.name}
-              </span>
-            ),
-          )}
-          {line.kind === "assistant" && line.streaming ? (
-            <span className={styles.inlineRun}>…</span>
-          ) : null}
-        </span>
+      {line.kind === "assistant" ? (
+        <MessageMarkdown text={line.text} streaming={line.streaming} />
+      ) : line.text.length > 0 ? (
+        <div className={styles.messageText}>{line.text}</div>
       ) : null}
     </div>
   );
-};
+});

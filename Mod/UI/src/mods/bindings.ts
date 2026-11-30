@@ -29,3 +29,7 @@ export const removePointedPlace = (id: string): void => {
 export const framePointedPlace = (placeJson: string): void => {
   trigger(mod.id, "framePlace", placeJson);
 };
+
+export const openChatLink = (url: string): void => {
+  trigger(mod.id, "openLink", url);
+};

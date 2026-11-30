@@ -101,3 +101,23 @@ assert.deepEqual(
     { id: 1, kind: "city_receipt", callId: "save-3", state: "partial", text: "One road was built. Review the remaining proposal." },
   ],
 );
+
+const openMarkdown = applyWireEvent(emptyTranscript, { kind: "delta", text: "SHA-256: `1E29" });
+const receiptDuringReply = applyWireEvent(openMarkdown, {
+  kind: "city_receipt", callId: "save-4", status: "Idle", text: "Road updated.",
+});
+const closedMarkdown = applyWireEvent(receiptDuringReply, { kind: "delta", text: "C36B`." });
+assert.deepEqual(closedMarkdown.lines, [
+  { id: 0, kind: "assistant", text: "SHA-256: `1E29C36B`.", streaming: true },
+  { id: 1, kind: "city_receipt", callId: "save-4", state: "applied", text: "Road updated." },
+]);
+const nextReply = applyWireEvent(
+  applyWireEvent(closedMarkdown, { kind: "turn", text: "" }),
+  { kind: "delta", text: "Next turn." },
+);
+assert.equal(nextReply.lines.length, 3);
+assert.deepEqual(nextReply.lines[2], { id: 2, kind: "assistant", text: "Next turn.", streaming: true });
+
+assert.deepEqual(hydrateTranscript([{ role: "assistant", tool: null, text: "    rg city.osm\n" }]).lines, [
+  { id: 0, kind: "assistant", text: "    rg city.osm\n", streaming: false },
+]);
