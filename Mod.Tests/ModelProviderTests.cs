@@ -167,6 +167,31 @@ namespace airimayor.Tests
             Assert.True(handler.Disposed);
         }
 
+        [Fact]
+        public async Task Persistent_responses_keep_the_route_and_send_local_history_with_encrypted_reasoning()
+        {
+            var handler = new ReplyHandler(Response(ModelProtocol.Responses));
+            ProviderConnection connection = new ProviderConnections().Read(ModelProviders.Go)
+                .With(endpoint: "https://provider.test/v1", model: "test-model", apiKey: "test-key", protocol: ModelProtocol.Responses);
+            using IChatClient client = ModelProviders.CreateChatClient(ModelCatalogSnapshot.Empty.Resolve(connection), "saved-route", handler, localHistory: true);
+
+            await client.GetResponseAsync(new[]
+            {
+                new ChatMessage(ChatRole.User, "Keep the riverbank clear."),
+                new ChatMessage(ChatRole.Assistant, "The riverbank stays clear."),
+                new ChatMessage(ChatRole.User, "Add a park."),
+            }, Options());
+
+            Request request = Assert.Single(handler.Requests);
+            JsonNode body = JsonNode.Parse(request.Body);
+            Assert.Equal("saved-route", request.Session);
+            Assert.Equal("test-model", (string)body["model"]);
+            Assert.False((bool)body["store"]);
+            Assert.Null(body["previous_response_id"]);
+            Assert.Contains("reasoning.encrypted_content", body["include"].AsArray().Select(value => (string)value));
+            Assert.Contains("Keep the riverbank clear.", body["input"].ToJsonString());
+        }
+
         [Theory]
         [InlineData(ModelProtocol.Responses)]
         [InlineData(ModelProtocol.ChatCompletions)]

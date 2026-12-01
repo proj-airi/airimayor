@@ -15,8 +15,20 @@ The agent execution machinery within the runtime: model calls, tool calls, conve
 _Avoid_: the complete city environment, chat UI, simulation-thread dispatch
 
 **Agent**:
-The in-game mayor session: one chat, tools queued onto the simulation thread. The default head runs in the game. An external head runs the player's selected agent process.
+The city-bound runtime that continues the selected conversation and queues city tools onto the simulation thread. The built-in mayor runs in the game. An external mayor runs in the player's selected agent process.
 _Avoid_: MCP client, apeira
+
+**City history**:
+The saves descended from a single start of a city.
+_Avoid_: a city name, a save filename
+
+**Conversation**:
+The player's ongoing dialogue with mayors in one city history.
+_Avoid_: an ACP session, one run of a mayor
+
+**Conversation checkpoint**:
+A saved position in a conversation's dialogue and the mayor state at that position.
+_Avoid_: a city save, an exported transcript
 
 **External mayor**:
 An agent process the chat drives with prompt, cancel, and the update stream. City tools and city-working instructions are handed to that process. The player signs in to that agent outside the game.

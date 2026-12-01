@@ -815,6 +815,72 @@ public sealed class HarnessSessionTests
         await session.CloseAsync();
     }
 
+    [Fact]
+    public async Task Reopening_the_conversation_keeps_the_native_input_prefix_including_a_tool_image()
+    {
+        const string mayor = "built-in:connection";
+        Guid city = Guid.NewGuid();
+        ConversationStore store = new ConversationStore(Records, city);
+        CityConversation chat = store.Create(mayor);
+        store.Rename(chat.Id, "Southern station");
+        ConversationRun firstRun = store.Open(chat.Id, mayor, () => { }, message => Assert.Fail(message));
+        var first = new Client((number, _, _, _) => Task.FromResult(number == 1
+            ? Calls(("inspect", "city_read", Empty())) : Text("The station faces south.")));
+        var tools = new Tools { Image = new byte[] { 1, 2, 3, 4 } };
+        var routes = new List<string>();
+        using (var session = OpenSaved(first, firstRun))
+        {
+            await Prompt(session, "Inspect the station.");
+            Assert.NotNull(firstRun.Head);
+        }
+        firstRun.Close();
+
+        var reopened = new ConversationStore(Records, city);
+        ConversationRun secondRun = reopened.Open(chat.Id, mayor, () => { }, message => Assert.Fail(message));
+        var second = new Client((_, _, _, _) => Task.FromResult(Text("Room for a plaza.")));
+        using var resumed = OpenSaved(second, secondRun);
+        Assert.Contains("The station faces south.", resumed.ChatStateJson());
+        await Prompt(resumed, "Is there room for a plaza?");
+
+        Assert.Equal(new[] { firstRun.Backend.Route, firstRun.Backend.Route }, routes);
+        Assert.Equal(Messages(first.LastInput), Messages(second.LastInput.Take(first.LastInput.Count).ToList()));
+        Assert.Equal(new[] { "Inspect the station.", "Is there room for a plaza?" },
+            second.LastInput.Where(message => message.Role == ChatRole.User && message.MessageId != null).Select(message => message.Text));
+        FunctionResultContent restored = Assert.Single(second.LastInput.SelectMany(message => message.Contents).OfType<FunctionResultContent>());
+        Assert.Equal(tools.Image, Assert.Single(Assert.IsType<AIContent[]>(restored.Result).OfType<DataContent>()).Data.ToArray());
+        await resumed.CloseAsync();
+
+        ClientSession OpenSaved(Client client, ConversationRun run) => new ClientSession(route =>
+        {
+            routes.Add(route);
+            return client;
+        }, tools, "City mayor instructions", 128000, 16384, true,
+            new SessionRecordOptions { Root = Records }, null, run);
+    }
+
+    [Fact]
+    public async Task The_built_in_mayor_names_the_conversation_on_a_separate_request()
+    {
+        const string mayor = "built-in:connection";
+        var store = new ConversationStore(Records, Guid.NewGuid());
+        CityConversation chat = store.Create(mayor);
+        ConversationRun run = store.Open(chat.Id, mayor, () => { }, message => Assert.Fail(message));
+        var main = new Client((_, _, _, _) => Task.FromResult(Text("The station faces south.")));
+        var naming = new Client((_, _, _, _) => Task.FromResult(Text("South Station"))) { ExpectedInstructions = "short title" };
+        using var session = new ClientSession(route => route == run.Backend.Route ? main : naming,
+            new Tools(), "City mayor instructions", 128000, 16384, true,
+            new SessionRecordOptions { Root = Records }, null, run);
+
+        await Prompt(session, "Inspect the station.");
+        await Wait(() => store.Find(chat.Id).Title == "South Station");
+        await Prompt(session, "Keep the station entrance clear.");
+
+        Assert.Equal("Inspect the station.", Assert.Single(naming.LastInput).Text);
+        Assert.Equal(1, naming.Calls);
+        Assert.DoesNotContain(main.LastInput, message => message.Text == "South Station");
+        await session.CloseAsync();
+    }
+
     private sealed class Client : IChatClient
     {
         private readonly Func<int, List<ChatMessage>, ChatOptions, CancellationToken, Task<IReadOnlyList<ChatResponseUpdate>>> Handler;
@@ -823,6 +889,7 @@ public sealed class HarnessSessionTests
         public List<List<ChatMessage>> SummaryInputs = new();
         public Func<int, List<ChatMessage>, CancellationToken, Task<string>> Summarize = (n, _, _) =>
             Task.FromResult("Keep the north riverbank clear. City work checkpoint " + n + ".");
+        public string ExpectedInstructions = "City mayor instructions";
         public List<ChatMessage> LastInput = new();
         public List<string> Catalog = new();
         public Client(Func<int, List<ChatMessage>, ChatOptions, CancellationToken, Task<IReadOnlyList<ChatResponseUpdate>>> handler) => Handler = handler;
@@ -858,7 +925,7 @@ public sealed class HarnessSessionTests
             }
 
             Assert.True(pending.Count == 0, "unpaired function calls: " + string.Join(",", pending));
-            Assert.True((options.Instructions ?? "").Contains("City mayor instructions") || input.Any(message => message.Role == ChatRole.System && (message.Text ?? "").Contains("City mayor instructions")), "system prompt missing");
+            Assert.True((options.Instructions ?? "").Contains(ExpectedInstructions) || input.Any(message => message.Role == ChatRole.System && (message.Text ?? "").Contains(ExpectedInstructions)), "system prompt missing");
             LastInput = input;
             Catalog = options.Tools?.Select(tool => tool.Name).ToList() ?? new();
             var response = await Handler(Interlocked.Increment(ref Calls), input, options, cancellationToken);

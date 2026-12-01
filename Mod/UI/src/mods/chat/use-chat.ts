@@ -4,9 +4,8 @@
 // plan). This keeps the two C# sources from diverging in the UI.
 
 import { useEffect, useRef, useState } from "react";
-import { useValue } from "cs2/api";
 import { agentEvents$, agentState$, interruptTurn, sendChatMessage } from "mods/bindings";
-import type { AgentSnapshot, AgentWireEvent, ChatLine, PlanEntry } from "./chat-types";
+import type { AgentSnapshot, AgentWireEvent, ChatLine, ConversationState, PlanEntry } from "./chat-types";
 import { applyWireEvent, emptyTranscript, hydrateTranscript } from "./transcript";
 
 export interface ChatModel {
@@ -16,6 +15,8 @@ export interface ChatModel {
   busy: boolean;
   pending: number;
   plan: PlanEntry[] | null;
+  conversation?: ConversationState;
+  notice?: string;
   send: (text: string) => void;
   interrupt: () => void;
 }
@@ -86,31 +87,38 @@ const parseEvent = (json: string): AgentWireEvent | null => {
 
 export const useChat = (): ChatModel => {
   const [session, setSession] = useState("");
-  const [lines, setLines] = useState<ChatLine[]>(emptyTranscript.lines);
+  const [transcript, setTranscript] = useState(emptyTranscript);
   const [status, setStatus] = useState("Idle");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(0);
   const [plan, setPlan] = useState<PlanEntry[] | null>(null);
   const sessionRef = useRef("");
-  const nextIdRef = useRef(0);
-  const snapshotJson = useValue(agentState$);
-  const subscribed = useRef(false);
+  const [snapshot, setSnapshot] = useState<AgentSnapshot | null>(null);
 
   useEffect(() => {
-    if (subscribed.current) {
-      return;
-    }
-    subscribed.current = true;
-    const subscription = agentEvents$.subscribe((json) => {
+    const receiveSnapshot = (json: string) => {
+      const next = parseSnapshot(json);
+      if (!next) return;
+      setSnapshot(next);
+      const nextSession = next.session || "";
+      if (nextSession !== sessionRef.current) {
+        sessionRef.current = nextSession;
+        setSession(nextSession);
+        setTranscript(hydrateTranscript(next.messages));
+      }
+      setStatus(next.status);
+      setBusy(next.busy);
+      setPending(next.pendingInputs ?? 0);
+      setPlan(parsePlan(next.plan));
+    };
+    const stateSubscription = agentState$.subscribe(receiveSnapshot);
+    receiveSnapshot(stateSubscription.value);
+    const eventsSubscription = agentEvents$.subscribe((json) => {
       const event = parseEvent(json);
-      if (!event) {
+      if (!event || (event.session && event.session !== sessionRef.current)) {
         return;
       }
-      setLines((current) => {
-        const next = applyWireEvent({ lines: current, nextId: nextIdRef.current }, event);
-        nextIdRef.current = next.nextId;
-        return next.lines;
-      });
+      setTranscript((current) => applyWireEvent(current, event));
       switch (event.kind) {
         case "user":
           setBusy(true);
@@ -139,56 +147,22 @@ export const useChat = (): ChatModel => {
       }
     });
     return () => {
-      subscribed.current = false;
-      subscription.dispose();
+      stateSubscription.dispose();
+      eventsSubscription.dispose();
     };
   }, []);
 
-  useEffect(() => {
-    const snapshot = parseSnapshot(snapshotJson);
-    if (!snapshot) {
-      return;
-    }
-    if (!snapshot.session) {
-      if (sessionRef.current) {
-        sessionRef.current = "";
-        nextIdRef.current = 0;
-        setSession("");
-        setLines([]);
-        setStatus("Idle");
-        setBusy(false);
-        setPending(0);
-        setPlan(null);
-      }
-      return;
-    }
-    if (snapshot.session !== sessionRef.current) {
-      sessionRef.current = snapshot.session;
-      const hydrated = hydrateTranscript(snapshot.messages ?? []);
-      nextIdRef.current = hydrated.nextId;
-      setSession(snapshot.session);
-      setStatus(snapshot.status);
-      setBusy(snapshot.busy);
-      setPending(snapshot.pendingInputs ?? 0);
-      setPlan(parsePlan(snapshot.plan));
-      setLines(hydrated.lines);
-      return;
-    }
-    setStatus(snapshot.status);
-    setBusy(snapshot.busy);
-    setPending(snapshot.pendingInputs ?? 0);
-    setPlan(parsePlan(snapshot.plan));
-  }, [snapshotJson]);
-
   return {
     session,
-    lines,
+    lines: transcript.lines,
     status,
     busy,
     pending,
     plan,
+    conversation: snapshot?.conversation,
+    notice: snapshot?.notice,
     send: (text: string) => {
-      if (text.trim().length === 0 || !sessionRef.current) {
+      if (!sessionRef.current || snapshot?.conversation?.ready === false) {
         return;
       }
       sendChatMessage(text);

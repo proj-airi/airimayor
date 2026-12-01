@@ -95,7 +95,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="dotacp.client" Version="2026.7.19" />
+		<PackageReference Include="dotacp.protocol" Version="2026.7.19" />
+		<PackageReference Include="StreamJsonRpc" Version="2.7.76" />
 	</ItemGroup>
 
 	<ItemGroup>

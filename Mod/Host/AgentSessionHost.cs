@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using airimayor.Agent;
 
 namespace airimayor.Host
@@ -9,6 +10,7 @@ namespace airimayor.Host
     internal static class AgentSessionHost
     {
         public static IAgentSession Current { get; set; }
+        internal static Task Closed { get; set; } = Task.CompletedTask;
     }
 
     /// <summary>

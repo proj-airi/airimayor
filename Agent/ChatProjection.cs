@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 
 namespace airimayor.Agent
 {
-    // Bounded, client-owned presentation state. It never supplies model history.
     internal sealed class ChatProjection
     {
         private readonly object m_Lock = new object();
@@ -87,6 +86,24 @@ namespace airimayor.Agent
             }
 
             Updated?.Invoke(update);
+        }
+
+        internal SessionUpdate[] Dialogue()
+        {
+            lock (m_Lock)
+                return m_Rows.Where(row => (string)row["role"] == "user" || (string)row["role"] == "assistant")
+                    .Select(row => new SessionUpdate { Kind = (string)row["role"], Text = (string)row["text"], Places = row["places"]?.ToJsonString() }).ToArray();
+        }
+
+        internal void FinishRestoring()
+        {
+            lock (m_Lock)
+            {
+                m_Assistant = null;
+                m_Status = AgentStatus.Idle;
+                foreach (JsonObject row in m_Rows)
+                    if ((string)row["status"] == nameof(AgentStatus.Working)) row["status"] = nameof(AgentStatus.Interrupted);
+            }
         }
 
         public string Json(int pendingInputs)

@@ -28,6 +28,8 @@ namespace airimayor.Agent
         private readonly HarnessTrace m_Trace;
         private readonly Func<Task> m_Open;
         private readonly Task m_Loop;
+        private readonly ConversationRun m_Conversation;
+        private readonly Func<string, IChatClient> m_OpenClient;
         private IChatClient m_Client;
         private Task m_Ready;
         private CancellationTokenSource m_RunCancellation;
@@ -47,23 +49,59 @@ namespace airimayor.Agent
 
         public ClientSession(Func<string, IChatClient> openClient, IAgentTools tools, string instructions,
             int windowTokens, int outputTokens, bool vision, SessionRecordOptions recordOptions, Action<string> warn = null)
+            : this(openClient, tools, instructions, windowTokens, outputTokens, vision, recordOptions, warn, null)
         {
+        }
+
+        internal ClientSession(Func<string, IChatClient> openClient, IAgentTools tools, string instructions,
+            int windowTokens, int outputTokens, bool vision, SessionRecordOptions recordOptions, Action<string> warn,
+            ConversationRun conversation)
+        {
+            m_Conversation = conversation;
+            m_OpenClient = openClient;
             Record = new SessionRecord(Guid.NewGuid().ToString("N"), recordOptions, warn);
             Record.DeclareGap("Output not delivered by the model and records interrupted by storage failure are unavailable");
             Record.DeclareGap("Model records use SDK semantic content; raw transport payloads and provider-private fields are unavailable");
             m_Trace = new HarnessTrace(Record);
-            m_View = new ChatProjection { SessionId = Record.SessionId };
+            m_View = conversation?.View ?? new ChatProjection();
+            m_View.SessionId = Record.SessionId;
             m_Functions = new CityFunctions(tools, Record, m_View.Apply);
             m_Open = async () =>
             {
-                m_Client = m_Trace.Observe(openClient(Record.SessionId));
+                m_Client = m_Trace.Observe(openClient(conversation?.Backend.Route ?? Record.SessionId));
                 var logger = new HostDiagnostics(Record, warn);
                 var child = CreateAgent("inspector", vision, instructions, windowTokens, outputTokens, logger, null, out _);
                 m_Agent = CreateAgent("mayor", vision, instructions, windowTokens, outputTokens, logger, new[] { child }, out m_History);
-                m_Session = await m_Agent.CreateSessionAsync(m_Lifetime.Token).ConfigureAwait(false);
+                await OpenHistoryAsync().ConfigureAwait(false);
                 m_Injection = m_Agent.GetService<MessageInjectingChatClient>();
             };
             m_Loop = Task.Run(LoopAsync);
+        }
+
+        private async Task OpenHistoryAsync()
+        {
+            if (m_Conversation?.Native is JsonNode saved)
+            {
+                using (var state = JsonDocument.Parse(saved.ToJsonString()))
+                    m_Session = await m_Agent.DeserializeSessionAsync(state.RootElement, cancellationToken: m_Lifetime.Token).ConfigureAwait(false);
+            }
+            else m_Session = await m_Agent.CreateSessionAsync(m_Lifetime.Token).ConfigureAwait(false);
+
+            if (m_Conversation == null) return;
+            m_Session.StateBag.TryRemoveValue("MessageInjectingChatClient.PendingInjectedMessages");
+            var history = m_History.GetMessages(m_Session).ToList();
+            foreach (FunctionResultContent result in history.SelectMany(message => message.Contents).OfType<FunctionResultContent>())
+            {
+                if (result.Result is JsonElement array && array.ValueKind == JsonValueKind.Array && array.GetArrayLength() > 0
+                    && array.EnumerateArray().All(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("$type", out _)))
+                    result.Result = array.Deserialize<AIContent[]>(AIJsonUtilities.DefaultOptions);
+            }
+            history.AddRange(ConversationTransfer.Messages(m_Conversation.Transfer));
+            m_History.SetMessages(m_Session, history);
+            string plan = SessionPlan.Format((await m_Agent.GetService<TodoProvider>().GetAllTodosAsync(m_Session).ConfigureAwait(false))
+                .Select(todo => (todo.Title, "medium", todo.IsComplete ? "completed" : "pending")));
+            if (m_Conversation.Native != null && m_Conversation.Transfer.Length == 0)
+                m_View.Apply(new SessionUpdate { Kind = "plan", Text = plan });
         }
 
         private AIAgent CreateAgent(string name, bool vision, string instructions, int window, int outputTokens,
@@ -279,8 +317,48 @@ namespace airimayor.Agent
                         (todo.Title, "medium", todo.IsComplete ? "completed" : "pending"))),
                 });
                 Record.TurnFinish(new JsonObject { ["stopReason"] = stopReason, ["exception"] = SessionRecord.ExceptionData(failure) });
+                if (m_Conversation != null && !m_Lifetime.IsCancellationRequested && stopReason != "failed")
+                    await CheckpointAsync(stopReason == "completed").ConfigureAwait(false);
                 m_View.Apply(new SessionUpdate { Kind = "status", Status = AgentStatus.Idle });
                 m_View.Apply(new SessionUpdate { Kind = "turn" });
+            }
+        }
+
+        private async Task CheckpointAsync(bool completed)
+        {
+            try
+            {
+                JsonElement state = await m_Agent.SerializeSessionAsync(m_Session).ConfigureAwait(false);
+                var native = JsonNode.Parse(state.GetRawText()).AsObject();
+                (native["stateBag"] as JsonObject)?.Remove("MessageInjectingChatClient.PendingInjectedMessages");
+                m_Conversation.Commit(native);
+                if (completed) _ = NameConversationAsync();
+            }
+            catch (Exception error)
+            {
+                ReportError("conversation", error);
+            }
+        }
+
+        private async Task NameConversationAsync()
+        {
+            try
+            {
+                var input = m_Conversation.StartNaming();
+                if (input.Text == null) return;
+                using (IChatClient client = m_OpenClient(ConversationStore.NewId()))
+                {
+                    ChatResponse response = await client.GetResponseAsync(
+                        new[] { new ChatMessage(ChatRole.User, input.Text) },
+                        new ChatOptions { Instructions = "Give this conversation a short title in the player's language. Return only the title.", MaxOutputTokens = 256 },
+                        m_Lifetime.Token).ConfigureAwait(false);
+                    m_Conversation.CompleteNaming(input.Revision, response.Text);
+                }
+            }
+            catch (Exception error)
+            {
+                if (!m_Lifetime.IsCancellationRequested)
+                    Record.Log("conversation.title", error.Message, "warning", error);
             }
         }
 
