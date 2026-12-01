@@ -20,6 +20,7 @@ namespace CS2MCP
         public Entity Original, Prefab, Start, End;
         public Entity UpgradeSource;
         public CompositionFlags Upgrades, AddedUpgrades;
+        public OsmRoadFeatureRequest Features;
         public bool WriteUpgrades, InvertUpgrades;
         public float3 StartPosition, EndPosition;
         public RoadPath Curve;
@@ -34,6 +35,8 @@ namespace CS2MCP
         public OsmKind Kind;
         public long WayId;
         public Entity Original, Prefab, AttachParent, UpgradeOwner;
+        public long? FrontageWay;
+        public Entity FrontageEdge;
         public float3 Position;
         public float3? CurbRequest;
         public quaternion Rotation;

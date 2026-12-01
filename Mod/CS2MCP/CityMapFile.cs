@@ -36,11 +36,12 @@ namespace CS2MCP
         internal string DirectoryPath { get; }
         internal string Path => System.IO.Path.Combine(DirectoryPath, Name);
         internal bool Ready => m_Baseline != null;
+        internal OsmWay PublishedWay(long wayId) => (OsmWay)m_Baseline?.Find(OsmKind.Way, wayId);
 
         internal bool Publish(OsmDocument map)
         {
             Directory.CreateDirectory(DirectoryPath);
-            if (!WriteMap(map.Write(), expected: null))
+            if (!WriteMap(CityOsmProfile.Publish(map).Write(), expected: null))
                 return false;
             m_Baseline = map;
             return true;
@@ -56,7 +57,9 @@ namespace CS2MCP
                 else updated.Put(item.Value.Copy());
             }
             updated.Validate();
-            string text = RewriteElements(submitted, replacements);
+            OsmDocument saved = OsmDocument.Read(XmlText(submitted));
+            OsmDocument projected = CityOsmProfile.Publish(updated);
+            string text = RewriteElements(submitted, ProjectedChanges(saved, projected, replacements.Keys));
             if (!WriteMap(text, submitted)) return false;
             m_Baseline = updated;
             m_Partial = null;
@@ -80,7 +83,7 @@ namespace CS2MCP
             if (Stamp() != stamp)
                 return null;
             m_CheckedStamp = stamp;
-            OsmDocument draft = OsmDocument.Read(XmlText(text));
+            OsmDocument draft = CityOsmProfile.Compile(m_Baseline, OsmDocument.Read(XmlText(text)));
             if (m_Partial.HasValue && RetainsAttemptedEdit(m_Partial.Value, draft))
                 throw new FormatException("An earlier edit changed the city. Remove or revise its attempted changes before saving again.");
             return (m_Baseline, draft, text);
@@ -173,6 +176,19 @@ namespace CS2MCP
         private static bool IsPartialRoute(OsmElement element) =>
             CityOsm.Tag(element, CityOsmTransit.RequiredBounds) != null;
 
+        private static Dictionary<(OsmKind Kind, long Id), OsmElement> ProjectedChanges(OsmDocument saved, OsmDocument projected,
+            IEnumerable<(OsmKind Kind, long Id)> affected)
+        {
+            var changes = affected.ToDictionary(key => key, key => projected.Find(key.Kind, key.Id));
+            foreach (OsmElement element in projected.Elements)
+                if (!CityOsmFileEdit.SameDraftFeature(element, saved.Find(element.Kind, element.Id)))
+                    changes[(element.Kind, element.Id)] = element;
+            foreach (OsmElement element in saved.Elements)
+                if (projected.Find(element.Kind, element.Id) == null)
+                    changes[(element.Kind, element.Id)] = null;
+            return changes;
+        }
+
         private static string RewriteElements(string submitted, Dictionary<(OsmKind Kind, long Id), OsmElement> replacements)
         {
             if (replacements.Count == 0) return submitted;
@@ -214,7 +230,7 @@ namespace CS2MCP
                 if (reader.Depth != 1 || reader.NodeType != XmlNodeType.Element
                     || (reader.Name != "node" && reader.Name != "way" && reader.Name != "relation")) continue;
                 var key = (OsmXml.ParseKind(XName.Get(reader.Name)), long.Parse(reader.GetAttribute("id"), CultureInfo.InvariantCulture));
-                if (!remaining.TryGetValue(key, out var replacement)) continue;
+                if (!remaining.TryGetValue(key, out var replacement) && reader.GetAttribute("action") != "delete") continue;
                 remaining.Remove(key);
 
                 int first = Position() - 1;

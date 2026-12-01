@@ -1,5 +1,7 @@
 # Use the local OSM map as the editing interface for city places
 
+The file exchange and mayor-facing map fields are superseded by [0063](0063-single-city-osm.md) and [0065](0065-local-osm-profile.md).
+
 An agent can design a whole block when it can read, change and compare the same objects. Extend the coordinate-addressed [local OSM map](./0059-coordinate-addressed-osm-editing.md) with the editable state of those objects. Keep the game authoritative for the result. The construction asset catalog remains an independent read.
 
 ## What the agent reads

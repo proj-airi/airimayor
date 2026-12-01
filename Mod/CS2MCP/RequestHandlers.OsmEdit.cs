@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Colossal.Mathematics;
+using Game.City;
 using Game.Net;
 using Game.Prefabs;
 using Game.Simulation;
@@ -113,6 +114,7 @@ namespace CS2MCP
                 && OsmRoadGrade(way) != MapGrade.Ground).SelectMany(way => way.NodeIds));
             var targetRoads = target.Roads.ToDictionary(way => way.Id);
             var targetBuildings = target.Buildings.ToDictionary(way => way.Id);
+            List<(long Way, Entity Edge, Bezier4x2 Centerline, float HalfWidth)> frontageStreets = null;
             var affected = new HashSet<Entity>();
             foreach (CityOsmEditItem change in changes)
             {
@@ -159,7 +161,9 @@ namespace CS2MCP
                         throw new FormatException($"Way {editedWay.Id} cannot change its kind while retaining its city identity.");
                     }
                     var asset = changedRoadAssets[editedWay.Id];
+                    int count = roads.Count;
                     AddOsmRoadCourses(originalWay, editedWay, original, asset.Prefab, asset.Reverse, road, before, target, deckNodes, bounds, ref terrain, roads);
+                    if (roads.Count == count) affected.Remove(original);
                 }
                 else if (targetBuildings.TryGetValue(editedWay.Id, out CityOsmBuilding building) && !wasRoad)
                 {
@@ -170,8 +174,14 @@ namespace CS2MCP
                             additionalPlacements.Add(PlanOsmFacilityUpgrade(original, editedWay.Id, upgrade, bounds));
                         continue;
                     }
-                    CityOsmEdit.CheckEditedTags(originalWay, editedWay, "building", "amenity", "airimayor:prefab", "name");
-                    buildings.Add(ResolveOsmBuilding(originalWay, editedWay, original, building, ref terrain));
+                    CityOsmEdit.CheckEditedTags(originalWay, editedWay, "building", "amenity", "airimayor:prefab", "name", CityOsm.FrontageTag);
+                    bool exactStreet = editedWay.Tags.ContainsKey(CityOsm.FrontageTag);
+                    if (original == Entity.Null || exactStreet)
+                        frontageStreets ??= ReadOsmBuildingStreets(before, target, changedRoadAssets);
+                    float2? entrance = building.EntranceFacing;
+                    if (exactStreet && building.EntranceId is long id && originalWay != null && originalWay.NodeIds.Contains(id) &&
+                        CityOsmFileEdit.SameDraftFeature(before.Nodes[id], after.Nodes[id])) entrance = null;
+                    buildings.Add(ResolveOsmBuilding(originalWay, editedWay, original, building, entrance, frontageStreets, ref terrain));
                 }
                 else
                 {
@@ -190,6 +200,8 @@ namespace CS2MCP
             CheckOsmTransitBatch(routes, buildings, deletions);
             CheckOsmAreaDependencies(areas, roads, buildings, deletions);
             bool needsConstruction = roads.Count + buildings.Count + routes.Count > 0 || areas.HasEdits;
+            if (!needsConstruction && deletions.Count == 0)
+                return preview ? Review(Array.Empty<(OsmBuildingPlacement, Entity)>()) : complete(before, null, null, null, default);
             BridgeResponse CheckPermissions()
             {
                 if (needsConstruction && !airimayor.Setting.StaticAllowConstruction)
@@ -243,14 +255,17 @@ namespace CS2MCP
         private Entity OsmOriginal(OsmElement original)
         {
             if (original == null) return Entity.Null;
-            string identity = CityOsm.Tag(original, "airimayor:entity");
-            string[] parts = identity?.Split(':');
-            if (parts == null || parts.Length != 2 || !int.TryParse(parts[0], out int index)
-                || !int.TryParse(parts[1], out int version) || !TryResolveExistingEntity(index, version, out Entity entity))
-            {
+            if (!TryResolveOsmIdentity(CityOsm.Tag(original, "airimayor:entity"), out Entity entity))
                 throw new FormatException($"{original.Kind} {original.Id} no longer identifies the same city object.");
-            }
             return entity;
+        }
+
+        private bool TryResolveOsmIdentity(string identity, out Entity entity)
+        {
+            entity = Entity.Null;
+            string[] parts = identity?.Split(':');
+            return parts?.Length == 2 && int.TryParse(parts[0], out int index)
+                && int.TryParse(parts[1], out int version) && TryResolveExistingEntity(index, version, out entity);
         }
 
         private void CheckOsmMovedJunctions(CityOsmGeometry current, CityOsmGeometry target, HashSet<Entity> affected)
@@ -348,13 +363,29 @@ namespace CS2MCP
             bool invertNative = invertedWay != reverse;
             CompositionFlags existing = source != Entity.Null && EntityManager.HasComponent<Upgraded>(source)
                 ? EntityManager.GetComponentData<Upgraded>(source).m_Flags : default;
-            CompositionFlags requested = !roadUpgrades ? existing : OsmRoadUpgrades.Read(way,
-                invertedWay ? NetCompositionHelpers.InvertCompositionFlags(existing) : existing);
-            if (reverse) requested = NetCompositionHelpers.InvertCompositionFlags(requested);
             CompositionFlags previous = invertNative ? NetCompositionHelpers.InvertCompositionFlags(existing) : existing;
+            CompositionFlags requested = previous;
+            OsmRoadFeatureRequest features = default;
+            MapGrade? grade = isUtility ? (MapGrade?)null : OsmRoadGrade(way);
+            if (roadUpgrades)
+            {
+                Entity composition = source == Entity.Null || EntityManager.GetComponentData<PrefabRef>(source).m_Prefab != prefab
+                    || !EntityManager.HasComponent<Composition>(source)
+                    ? Entity.Null : EntityManager.GetComponentData<Composition>(source).m_Edge;
+                OsmRoadFeatures? actual = ReadRoadGrade(EntityManager, composition) == grade
+                    ? OsmRoadComposition.Read(EntityManager, composition) : null;
+                if (invertNative && actual.HasValue) actual = actual.Value.Reversed();
+                (requested, features) = OsmRoadUpgrades.Resolve(way, previous, reverse, flags =>
+                    flags == previous && actual.HasValue ? actual.Value
+                        : OsmRoadComposition.ReadPrefab(m_System, prefab, flags, grade.Value,
+                            World.GetOrCreateSystemManaged<CityConfigurationSystem>().leftHandTraffic));
+                if (source != Entity.Null && requested == previous && !invertedWay && !reverse
+                    && OsmRoadUpgrades.OnlyFeatureTagsChanged(originalWay, way) && originalWay.NodeIds.SequenceEqual(way.NodeIds)
+                    && road.Sections.Count == 1 && way.NodeIds.All(id => CityOsmEdit.SameNodePosition(before.Nodes[id], target.Document.Nodes[id])))
+                    return;
+            }
             CompositionFlags added = requested & ~previous;
             if (roadUpgrades && added != default) CheckOsmRoadUpgrades(way.Id, prefab, added);
-            MapGrade? grade = isUtility ? (MapGrade?)null : OsmRoadGrade(way);
             bool explicitHeights = way.NodeIds.Any(id =>
             {
                 OsmNode node = target.Document.Nodes[id];
@@ -391,7 +422,7 @@ namespace CS2MCP
                         WayId = way.Id, StartId = startId, EndId = endId, Curve = curve, Original = original,
                         UpgradeSource = source, InvertUpgrades = invertNative, Upgrades = requested,
                         WriteUpgrades = roadUpgrades && (original == Entity.Null || requested != previous),
-                        AddedUpgrades = added,
+                        AddedUpgrades = added, Features = features,
                         StartPosition = target.Positions[startId], EndPosition = target.Positions[endId],
                         Prefab = prefab, Start = OsmEndpoint(target.Document.Nodes[startId]), End = OsmEndpoint(target.Document.Nodes[endId]),
                         Ground = ground, Grade = approach ? null : grade, Name = OsmRequestedName(originalWay, way),

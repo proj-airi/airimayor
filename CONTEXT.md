@@ -112,6 +112,10 @@ _Avoid_: the set of places already built in a city
 The loaded city's editable OpenStreetMap file, in its local coordinate system. Ways describe streets, paths, tracks, utility lines and building lots. Relations describe administrative boundaries and passenger services. Point objects have their own nodes.
 _Avoid_: a public OpenStreetMap edit, a rendered city map, a saved game
 
+**Local OSM profile**:
+The mayor's instructions for describing city places and edits in the local OSM map. They use established OSM conventions for map features and a few tags for game-specific choices.
+_Avoid_: a published map standard, a separate file format
+
 **City map snapshot**:
 A read-only view of the loaded city for drawing a map in city coordinates. It represents what appeared at the time and place of the read.
 _Avoid_: the local OSM map, a city save

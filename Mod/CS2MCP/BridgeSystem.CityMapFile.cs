@@ -22,10 +22,13 @@ namespace CS2MCP
 
         internal string CityMapDirectory => m_CityMapFile?.Ready == true ? m_CityMapFile.DirectoryPath : null;
 
+        internal OsmWay PublishedCityWay(long wayId) => m_CityMapFile?.PublishedWay(wayId);
+
         private void ResetCityMapFile(GameMode mode)
         {
             m_CityMapFile = mode == GameMode.Game
-                ? new CityMapFile(Path.Combine(ModPaths.CityWorkspaceDirectory, World.GetOrCreateSystemManaged<ConversationSaveSystem>().City.ToString("N")))
+                ? new CityMapFile(Path.Combine(ModPaths.CityWorkspaceDirectory,
+                    World.GetOrCreateSystemManaged<ConversationSaveSystem>().City.ToString("N"), CityLoadId.ToString("N")))
                 : null;
             m_CityFileRequest = null;
             m_PendingCityFile = null;

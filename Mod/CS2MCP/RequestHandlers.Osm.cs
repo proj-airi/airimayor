@@ -145,6 +145,7 @@ namespace CS2MCP
             var streetNames = new Dictionary<Entity, string>();
             var roads = new List<CityOsmRoadSource>();
             var roadPrefabs = new Dictionary<Entity, (string Name, RoadPrefabFacts Facts, (string Highway, string Service, string Surface) Tags)>();
+            var roadFeatures = new Dictionary<Entity, OsmRoadFeatures?>();
             var motorwayLinks = new Dictionary<Entity, bool>();
             foreach (var (entity, prefab, kinds, curve) in OsmDistrictNetworks(district, mapBridges))
             {
@@ -192,8 +193,13 @@ namespace CS2MCP
                     ? "motorway_link" : asset.Tags.Highway;
                 source.Service = asset.Tags.Service;
                 source.Surface = asset.Tags.Surface;
-                if (EntityManager.HasComponent<Upgraded>(entity))
-                    source.UpgradeTags = OsmRoadUpgrades.Export(EntityManager.GetComponentData<Upgraded>(entity).m_Flags);
+                if (!roadFeatures.TryGetValue(composition, out var features))
+                {
+                    features = OsmRoadComposition.Read(EntityManager, composition);
+                    roadFeatures.Add(composition, features);
+                }
+                var upgrades = EntityManager.HasComponent<Upgraded>(entity) ? EntityManager.GetComponentData<Upgraded>(entity).m_Flags : default;
+                source.UpgradeTags = OsmRoadUpgrades.Export(upgrades, features);
                 source.OneWay = traffic.Direction;
                 source.Lanes = traffic.Count;
                 source.SpeedKmh = asset.Facts.SpeedKmh;
@@ -233,6 +239,7 @@ namespace CS2MCP
                     Position = transform.m_Position,
                     Rotation = transform.m_Rotation,
                     LotSize = lot,
+                    Entrance = ReadOsmBuildingEntrance(entity, prefab, transform),
                 });
             }
             OsmDocument document = CityOsm.Export(roads, buildings, assignDeckLayers: mapBridges == null);

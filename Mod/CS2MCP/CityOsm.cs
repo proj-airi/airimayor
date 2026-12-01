@@ -53,6 +53,7 @@ namespace CS2MCP
         public float3 Position;
         public quaternion Rotation;
         public float2 LotSize;
+        public float3? Entrance;
     }
 
     internal sealed class CityOsmRoad
@@ -84,6 +85,8 @@ namespace CS2MCP
         public float3[] Footprint;
         public float3? Position;
         public quaternion? Rotation;
+        public long? EntranceId;
+        public float2? EntranceFacing;
     }
 
     internal sealed class CityOsmGeometry
@@ -159,6 +162,8 @@ namespace CS2MCP
         private const string EntityTag = "airimayor:entity";
         private const string PrefabTag = "airimayor:prefab";
         internal const string CurveTag = "airimayor:curve";
+        internal const string EntranceTag = "entrance";
+        internal const string FrontageTag = "airimayor:frontage";
         private const string PoseTag = "airimayor:pose";
         private const string EndsTag = "airimayor:ends";
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -251,6 +256,14 @@ namespace CS2MCP
                     document.Nodes.Add(id, ToNode(id, corners[i]));
                     way.NodeIds.Add(id);
                 }
+                if (building.Entrance is float3 entrance)
+                {
+                    long id = ShapeId(building.Index, corners.Length);
+                    OsmNode node = ToNode(id, entrance);
+                    node.Tags[EntranceTag] = "yes";
+                    document.Nodes.Add(id, node);
+                    way.NodeIds.Insert(3, id);
+                }
                 way.NodeIds.Add(way.NodeIds[0]);
             }
             return document;
@@ -300,6 +313,7 @@ namespace CS2MCP
         {
             var seen = new HashSet<long>();
             var junctions = new HashSet<long>();
+            var entrances = new HashSet<long>();
             foreach (OsmWay way in document.Ways.Values)
             {
                 if (!IsLinearWay(way))
@@ -325,10 +339,13 @@ namespace CS2MCP
                         (baseline == null ? !way.Tags.ContainsKey(EndsTag) : curve != Tag(original, CurveTag));
                     roads.Add(ReadRoad(positions, way, junctions, authored));
                 }
-                else if (way.Tags.TryGetValue("building", out string kind) && kind != "no"
+                else if (BuildingKind(way) is string kind
                     && way.NodeIds.Count >= 4 && way.NodeIds[0] == way.NodeIds[way.NodeIds.Count - 1])
                 {
-                    buildings.Add(ReadBuilding(positions, way));
+                    CityOsmBuilding building = ReadBuilding(document, positions, way, kind);
+                    if (building.EntranceId is long entrance && !entrances.Add(entrance))
+                        throw new FormatException($"Entrance {entrance} must belong to one building outline.");
+                    buildings.Add(building);
                 }
                 else
                 {
@@ -348,6 +365,14 @@ namespace CS2MCP
         internal static bool IsUtility(OsmWay way) => Tag(way, "power") == "cable" || Tag(way, "man_made") == "pipeline";
 
         internal static bool IsPlatform(OsmNode node) => Tag(node, "public_transport") == "platform" || Tag(node, "highway") == "bus_stop";
+
+        private static string BuildingKind(OsmWay way)
+        {
+            string building = Tag(way, "building");
+            if (building != null) return building == "no" ? null : building;
+            string amenity = Tag(way, "amenity");
+            return BuildingHasAmenityTag(amenity) ? amenity : null;
+        }
 
         private static CityOsmRoad ReadRoad(IReadOnlyDictionary<long, float3> positions, OsmWay way, HashSet<long> junctions,
             bool authored)
@@ -467,16 +492,41 @@ namespace CS2MCP
             return new RoadPath(a, b, c, d);
         }
 
-        private static CityOsmBuilding ReadBuilding(IReadOnlyDictionary<long, float3> positions, OsmWay way)
+        private static CityOsmBuilding ReadBuilding(OsmDocument document, IReadOnlyDictionary<long, float3> positions, OsmWay way, string kind)
         {
+            List<long> corners = way.NodeIds.Take(way.NodeIds.Count - 1).ToList();
             var building = new CityOsmBuilding
             {
                 Id = way.Id,
-                Building = Tag(way, "building"),
+                Building = kind,
                 Prefab = Tag(way, PrefabTag),
                 Entity = Tag(way, EntityTag),
-                Footprint = way.NodeIds.Take(way.NodeIds.Count - 1).Select(id => positions[id]).ToArray(),
             };
+            long[] entrances = corners.Where(id => document.Nodes[id].Tags.ContainsKey(EntranceTag)).ToArray();
+            if (entrances.Length > 0)
+            {
+                long entrance = entrances[0];
+                string tag = Tag(document.Nodes[entrance], EntranceTag);
+                if (entrances.Length != 1 || (tag != "main" && tag != "yes" && tag != "home") || corners.Count != 5)
+                    throw new FormatException($"Building {way.Id} needs one entrance=main, yes or home between two lot corners.");
+                int at = corners.IndexOf(entrance);
+                float2 start = positions[corners[(at + corners.Count - 1) % corners.Count]].xz;
+                float2 end = positions[corners[(at + 1) % corners.Count]].xz;
+                float2 point = positions[entrance].xz;
+                float2 edge = end - start;
+                float lengthSquared = math.lengthsq(edge);
+                float along = math.dot(point - start, edge) / lengthSquared;
+                if (lengthSquared < 1f || !(along > 0f && along < 1f) ||
+                    math.distance(point, start + along * edge) > EditorPrecision ||
+                    math.distance(point, start) <= EditorPrecision || math.distance(point, end) <= EditorPrecision)
+                    throw new FormatException($"Entrance {entrance} must sit between the corners of a straight side of building {way.Id}.");
+                corners.RemoveAt(at);
+                float2 lotCenter = corners.Select(id => positions[id].xz).Aggregate(float2.zero, (sum, next) => sum + next) / 4f;
+                float2 normal = math.normalize(new float2(edge.y, -edge.x));
+                building.EntranceId = entrance;
+                building.EntranceFacing = math.dot(point - lotCenter, normal) > 0f ? normal : -normal;
+            }
+            building.Footprint = corners.Select(id => positions[id]).ToArray();
             if (building.Footprint.Length != 4 || !way.Tags.TryGetValue(PoseTag, out string original))
             {
                 return building;
@@ -487,8 +537,8 @@ namespace CS2MCP
             var lot = new float2(data[7], data[8]);
             float3[] expected = Corners(position, rotation, lot);
             var points = new float3[4];
-            int first = way.NodeIds.IndexOf(ShapeId(way.Id - 1, 0));
-            int second = way.NodeIds.IndexOf(ShapeId(way.Id - 1, 1));
+            int first = corners.IndexOf(ShapeId(way.Id - 1, 0));
+            int second = corners.IndexOf(ShapeId(way.Id - 1, 1));
             int step = (second - first + 4) % 4;
             if (first < 0 || (step != 1 && step != 3))
             {
@@ -497,7 +547,7 @@ namespace CS2MCP
             for (int i = 0; i < 4; i++)
             {
                 int index = (first + i * step) % 4;
-                if (way.NodeIds[index] != ShapeId(way.Id - 1, i))
+                if (corners[index] != ShapeId(way.Id - 1, i))
                 {
                     return building;
                 }

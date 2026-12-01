@@ -712,83 +712,61 @@
     },
     {
       "name": "inspect_operational_area",
-      "description": "Inspect landfill storage or specialized-industry extraction. Returns the facility's perimeter, surface area, capacity and resource requirements. Supply the building index and version. To expand the area, edit its perimeter in city.osm.",
+      "description": "Inspect landfill storage or specialized-industry extraction by the building's way ID in city.osm. Returns its perimeter, surface area, capacity and resource requirements. To expand the area, edit its perimeter in city.osm.",
       "parameters": {
         "type": "object",
         "properties": {
-          "index": {
+          "way_id": {
             "type": "integer",
-            "description": "Index of the existing building"
-          },
-          "version": {
-            "type": "integer",
-            "description": "Version of the existing building"
+            "description": "Building way ID in city.osm"
           }
         },
         "required": [
-          "index",
-          "version"
+          "way_id"
         ]
       },
       "route": "/city/buildings/operational-area",
       "query": [
         {
-          "key": "index",
-          "arg": "index"
-        },
-        {
-          "key": "version",
-          "arg": "version"
+          "key": "way_id",
+          "arg": "way_id"
         }
       ],
       "response": "json"
     },
     {
       "name": "list_facility_upgrades",
-      "description": "List a building's facility upgrades with their exact names, availability, installation and service state. To install one, add airimayor:facility_upgrade:<exact name>=yes to the building way in city.osm.",
+      "description": "List facility upgrades by the building's way ID in city.osm. Returns exact names, availability, installation and service state. To install one, add airimayor:facility_upgrade:<exact name>=yes to the building way.",
       "parameters": {
         "type": "object",
         "properties": {
-          "index": {
+          "way_id": {
             "type": "integer",
-            "description": "Index of the existing building"
-          },
-          "version": {
-            "type": "integer",
-            "description": "Version of the existing building"
+            "description": "Building way ID in city.osm"
           }
         },
         "required": [
-          "index",
-          "version"
+          "way_id"
         ]
       },
       "route": "/city/buildings/upgrades",
       "query": [
         {
-          "key": "index",
-          "arg": "index"
-        },
-        {
-          "key": "version",
-          "arg": "version"
+          "key": "way_id",
+          "arg": "way_id"
         }
       ],
       "response": "json"
     },
     {
       "name": "set_facility_upgrade",
-      "description": "Put an installed facility upgrade into service or take it out of service. Use an exact upgrade name from list_facility_upgrades.",
+      "description": "Put an installed facility upgrade into service or take it out of service. Use the building's way ID in city.osm and an exact name from list_facility_upgrades.",
       "parameters": {
         "type": "object",
         "properties": {
-          "index": {
+          "way_id": {
             "type": "integer",
-            "description": "Index of the existing building"
-          },
-          "version": {
-            "type": "integer",
-            "description": "Version of the existing building"
+            "description": "Building way ID in city.osm"
           },
           "upgrade": {
             "type": "string",
@@ -800,8 +778,7 @@
           }
         },
         "required": [
-          "index",
-          "version",
+          "way_id",
           "upgrade",
           "enabled"
         ]
@@ -809,12 +786,8 @@
       "route": "/build/facility-upgrade",
       "query": [
         {
-          "key": "index",
-          "arg": "index"
-        },
-        {
-          "key": "version",
-          "arg": "version"
+          "key": "way_id",
+          "arg": "way_id"
         },
         {
           "key": "upgrade",

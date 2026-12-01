@@ -40,6 +40,13 @@ namespace CS2MCP
                 && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
         }
 
+        internal bool TryGetLong(string key, out long value)
+        {
+            value = 0;
+            return Query.TryGetValue(key, out string raw)
+                && long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
         public bool TryGetFloat(string key, out float value)
         {
             value = 0f;

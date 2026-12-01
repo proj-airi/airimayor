@@ -58,7 +58,7 @@ namespace CS2MCP
             {
                 return error;
             }
-            if (!TryResolveUpgradeTarget(request, out Entity building, out BridgeResponse targetError))
+            if (!TryResolveMappedBuilding(request, out long wayId, out Entity building, out BridgeResponse targetError))
             {
                 return targetError;
             }
@@ -86,7 +86,7 @@ namespace CS2MCP
             return BridgeResponse.Json(new
             {
                 building = GetEntityPrefabName(prefabSystem, building),
-                entity = new { index = building.Index, version = building.Version },
+                wayId,
                 upgradeCount = upgrades.Count,
                 upgrades,
                 note = upgrades.Count == 0
@@ -101,7 +101,7 @@ namespace CS2MCP
             {
                 return error;
             }
-            if (!TryResolveUpgradeTarget(request, out Entity building, out BridgeResponse targetError))
+            if (!TryResolveMappedBuilding(request, out long wayId, out Entity building, out BridgeResponse targetError))
             {
                 return targetError;
             }
@@ -109,12 +109,12 @@ namespace CS2MCP
                 || string.IsNullOrWhiteSpace(upgradeName))
             {
                 return BridgeResponse.Error(BridgeErrorKind.InvalidArguments,
-                    "provide ?upgrade=<prefab name from list_facility_upgrades>");
+                    "Provide the exact upgrade name from list_facility_upgrades.");
             }
             if (!request.TryGetBool("enabled", out bool enabled))
             {
                 return BridgeResponse.Error(BridgeErrorKind.InvalidArguments,
-                    "provide ?enabled=true|false");
+                    "Set enabled to true or false.");
             }
 
             PrefabSystem prefabSystem = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -151,7 +151,7 @@ namespace CS2MCP
                         enabled,
                         installed = true,
                         building = GetEntityPrefabName(prefabSystem, building),
-                        entity = new { index = building.Index, version = building.Version },
+                        wayId,
                         note = enabled
                             ? "upgrade is already installed and in service"
                             : "upgrade is already out of service",
@@ -168,7 +168,7 @@ namespace CS2MCP
                     enabled,
                     installed = true,
                     building = GetEntityPrefabName(prefabSystem, building),
-                    entity = new { index = building.Index, version = building.Version },
+                    wayId,
                     note = enabled ? "upgrade returned to service" : "upgrade taken out of service",
                 });
             }
@@ -182,7 +182,7 @@ namespace CS2MCP
                     enabled = false,
                     installed = false,
                     building = GetEntityPrefabName(prefabSystem, building),
-                    entity = new { index = building.Index, version = building.Version },
+                    wayId,
                     note = "upgrade is not installed",
                 });
             }
@@ -242,53 +242,29 @@ namespace CS2MCP
             return new OsmBuildingPlacement { Kind = OsmKind.Way, WayId = wayId, Prefab = upgrade, UpgradeOwner = building, Position = position, Rotation = rotation };
         }
 
-        private bool TryResolveUpgradeTarget(
-            BridgeRequest request,
-            out Entity building,
-            out BridgeResponse error)
+        private bool TryResolveMappedBuilding(BridgeRequest request, out long wayId, out Entity building, out BridgeResponse error)
         {
             building = Entity.Null;
+            if (!request.TryGetLong("way_id", out wayId) || wayId <= 0)
+            {
+                error = BridgeResponse.Error(BridgeErrorKind.InvalidArguments, "Supply the building's way ID from city.osm.");
+                return false;
+            }
+            OsmWay way = m_System.PublishedCityWay(wayId);
+            if (CityOsm.Tag(way, "building") == null
+                || !TryResolveOsmIdentity(CityOsm.Tag(way, "airimayor:entity"), out Entity entity)
+                || !EntityManager.HasComponent<Building>(entity)
+                || !EntityManager.HasComponent<PrefabRef>(entity)
+                || !EntityManager.HasComponent<Transform>(entity)
+                || EntityManager.HasComponent<Deleted>(entity))
+            {
+                error = BridgeResponse.Error(BridgeErrorKind.NotFound,
+                    $"Building way {wayId} no longer identifies a building in the city.");
+                return false;
+            }
+            building = entity;
             error = null;
-            if (!request.TryGetInt("index", out int index)
-                || !request.TryGetInt("version", out int version))
-            {
-                error = BridgeResponse.Error(BridgeErrorKind.InvalidArguments,
-                    "Choose a building from query_osm and supply its index and version.");
-                return false;
-            }
-            if (!TryResolveExistingEntity(index, version, out Entity entity))
-            {
-                error = BridgeResponse.Error(BridgeErrorKind.NotFound,
-                    $"entity {index}:{version} does not exist (stale id?)");
-                return false;
-            }
-
-            building = GetUpgradableBuilding(entity);
-            if (building == Entity.Null
-                || !EntityManager.Exists(building)
-                || !EntityManager.HasComponent<Building>(building)
-                || !EntityManager.HasComponent<PrefabRef>(building)
-                || !EntityManager.HasComponent<Transform>(building))
-            {
-                error = BridgeResponse.Error(BridgeErrorKind.NotFound,
-                    $"entity {index}:{version} is not an existing building");
-                return false;
-            }
             return true;
-        }
-
-        private Entity GetUpgradableBuilding(Entity entity)
-        {
-            if (EntityManager.HasComponent<Game.Objects.Attached>(entity))
-            {
-                return EntityManager.GetComponentData<Game.Objects.Attached>(entity).m_Parent;
-            }
-            if (EntityManager.HasComponent<Game.Buildings.ServiceUpgrade>(entity)
-                && EntityManager.HasComponent<Owner>(entity))
-            {
-                return EntityManager.GetComponentData<Owner>(entity).m_Owner;
-            }
-            return entity;
         }
 
         private List<Entity> CollectAvailableUpgradePrefabs(Entity buildingPrefab)
@@ -435,11 +411,6 @@ namespace CS2MCP
                 ? EntityManager.GetComponentData<ServiceUpgradeData>(upgradePrefab)
                 : default;
             bool isInstalled = installed.TryGetValue(upgradePrefab, out InstalledUpgradeState state);
-            object installedEntity = null;
-            if (isInstalled)
-            {
-                installedEntity = new { index = state.Entity.Index, version = state.Entity.Version };
-            }
             return new
             {
                 name,
@@ -452,7 +423,6 @@ namespace CS2MCP
                 kind = EntityManager.HasComponent<BuildingExtensionData>(upgradePrefab)
                     ? "extension"
                     : "sub-building",
-                installedEntity,
             };
         }
 

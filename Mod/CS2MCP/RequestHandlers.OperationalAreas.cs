@@ -25,18 +25,9 @@ namespace CS2MCP
             {
                 return error;
             }
-            if (!request.TryGetInt("index", out int index)
-                || !request.TryGetInt("version", out int version))
+            if (!TryResolveMappedBuilding(request, out long wayId, out Entity building, out BridgeResponse targetError))
             {
-                return BridgeResponse.Error(BridgeErrorKind.InvalidArguments,
-                    "Choose a building from query_osm and supply its index and version.");
-            }
-
-            if (!TryResolveExistingEntity(index, version, out Entity building)
-                || !EntityManager.HasComponent<Game.Buildings.Building>(building))
-            {
-                return BridgeResponse.Error(BridgeErrorKind.NotFound,
-                    $"entity {index}:{version} is not an existing building");
+                return targetError;
             }
 
             PrefabSystem prefabSystem = World.GetOrCreateSystemManaged<PrefabSystem>();
@@ -69,13 +60,13 @@ namespace CS2MCP
             return BridgeResponse.Json(new
             {
                 building = buildingName,
-                entity = new { index, version },
+                wayId,
                 areaCount = areas.Count,
                 editableAreaCount,
                 areas,
                 note = areas.Count == 0
-                    ? "this building has no owned operational area"
-                    : "read-only snapshot; storage capacity is calculated with the game's AreaUtils and extractor fields are current simulation state",
+                    ? "This building has no operational area."
+                    : "Capacity and extraction reflect the current city.",
             });
         }
 
@@ -90,8 +81,7 @@ namespace CS2MCP
                     desired[i] = CityOsm.Position(previousNode).xz;
             var area = OsmOriginal(old);
             long ownerId = before.Relations[old.Id].Members.Single(m => m.Role == "owner").Id;
-            string[] identity = CityOsm.Tag(before.Nodes[ownerId], "airimayor:facility").Split(':');
-            if (!TryResolveExistingEntity(int.Parse(identity[0]), int.Parse(identity[1]), out Entity building))
+            if (!TryResolveOsmIdentity(CityOsm.Tag(before.Nodes[ownerId], "airimayor:facility"), out Entity building))
                 throw new FormatException("The facility that owns this area changed.");
             if (!TryResolveExpandableOperationalArea(building, area, out Entity owner, out Entity prefabEntity,
                 out DynamicBuffer<Node> currentNodes, out ExtractorAreaData? extractorData, out string error)) throw new FormatException(error);

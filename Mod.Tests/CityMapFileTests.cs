@@ -1,5 +1,6 @@
 using CS2MCP;
 using System.Text;
+using Unity.Mathematics;
 using Xunit;
 
 namespace airimayor.Tests;
@@ -17,6 +18,35 @@ public sealed class CityMapFileTests : IDisposable
             <member type="node" ref="1" role="platform" />
             <member type="node" ref="99" role="platform" />
             <tag k="type" v="route" />
+          </relation>
+        </osm>
+        """;
+    private const string NativeProfile = """
+        <osm version="0.6">
+          <node id="1" lat="0" lon="0"><tag k="airimayor:facility" v="9:2"/></node>
+          <node id="2" lat="0" lon="0"><tag k="public_transport" v="platform"/><tag k="airimayor:station" v="10"/></node>
+          <node id="3" lat="0" lon="0.0001"><tag k="public_transport" v="platform"/><tag k="airimayor:station" v="10"/></node>
+          <node id="4" lat="0" lon="0.0002"><tag k="airimayor:waypoint" v="yes"/></node>
+          <node id="5" lat="0.0001" lon="0"/><node id="6" lat="0.0001" lon="0.0001"/>
+          <node id="7" lat="0.0002" lon="0"/><node id="8" lat="0.0002" lon="0.0001"/>
+          <node id="9" lat="0.0002" lon="0.0002"/><node id="10" lat="0.0002" lon="0.0003"/>
+          <node id="11" lat="0.0003" lon="0.0002"/><node id="12" lat="0.0003" lon="0.0003"/>
+          <way id="10"><nd ref="5"/><nd ref="6"/><nd ref="8"/><nd ref="7"/><nd ref="5"/>
+            <tag k="building" v="yes"/><tag k="airimayor:entity" v="9:2"/>
+          </way>
+          <way id="20"><nd ref="9"/><nd ref="10"/><nd ref="12"/><nd ref="11"/><nd ref="9"/>
+            <tag k="airimayor:operational_area" v="storage"/>
+          </way>
+          <relation id="20">
+            <member type="node" ref="1" role="owner"/>
+            <member type="way" ref="20" role="perimeter"/>
+            <tag k="type" v="site"/><tag k="site" v="operational_area"/>
+          </relation>
+          <relation id="30">
+            <member type="node" ref="2" role="platform"/>
+            <member type="node" ref="4" role="via"/>
+            <member type="node" ref="3" role="platform"/>
+            <tag k="type" v="route"/><tag k="route" v="tram"/>
           </relation>
         </osm>
         """;
@@ -115,7 +145,8 @@ public sealed class CityMapFileTests : IDisposable
         Assert.DoesNotContain("airimayor:status", written);
         OsmDocument result = OsmDocument.Read(written);
         Assert.Equal(new long[] { 1, 2 }, result.Ways[30].NodeIds);
-        Assert.Equal("29:4", result.Ways[30].Tags["airimayor:entity"]);
+        Assert.DoesNotContain("airimayor:entity", written);
+        Assert.Equal("29:4", m_File.PublishedWay(30).Tags["airimayor:entity"]);
         Assert.False(result.Ways.ContainsKey(-2));
         Assert.False(result.Nodes.ContainsKey(-1));
         Assert.Equal(new long[] { 1, 99 }, result.Relations[100].Members.Select(member => member.Id));
@@ -129,6 +160,74 @@ public sealed class CityMapFileTests : IDisposable
         Assert.Null(m_File.TakeSavedEdit(Start));
         Assert.Null(m_File.TakeSavedEdit(Start.AddSeconds(1)));
         Assert.False(File.Exists(m_File.Path));
+    }
+
+    [Fact]
+    public void SuccessfulReadbackRemovesCompletedDeleteActions()
+    {
+        const string untouched = "<node id='1' lat='0' lon='0'><tag k='name' v='Old'/></node>";
+        string saved = $"<osm version='0.6'>{untouched}<node id='99' action='delete'/><relation id='100' action='delete'/></osm>";
+        File.WriteAllText(m_File.Path, saved);
+        Assert.Null(m_File.TakeSavedEdit(Start));
+        var edit = m_File.TakeSavedEdit(Start.AddSeconds(1)).Value;
+        Assert.True(m_File.PublishApplied(edit.Draft, edit.Text, edit.Baseline, edit.Draft));
+        Assert.Equal($"<osm version='0.6'>{untouched}</osm>", File.ReadAllText(m_File.Path));
+    }
+
+    [Fact]
+    public void PublishesStandardStationAndSiteReferencesAndRestoresPrivateIdentityOnSave()
+    {
+        OsmDocument native = OsmDocument.Read(NativeProfile);
+        OsmDocument map = OsmDocument.Read(CityOsmProfile.Publish(native).Write());
+        Assert.DoesNotContain(1L, map.Nodes.Keys);
+        Assert.DoesNotContain(4L, map.Nodes.Keys);
+        Assert.Empty(map.Elements.SelectMany(element => element.Tags.Keys).Intersect(new[]
+            { "airimayor:entity", "airimayor:facility", "airimayor:station", "airimayor:waypoint" }));
+        Assert.Equal(new OsmMember(OsmKind.Way, 10, "owner"), map.Relations[20].Members[0]);
+        Assert.Equal(new long[] { 2, 3 }, map.Relations[30].Members.Select(member => member.Id));
+        Assert.Equal("station", map.Ways[10].Tags["public_transport"]);
+        OsmRelation area = Assert.Single(map.Relations.Values, relation => CityOsm.Tag(relation, "public_transport") == "stop_area");
+        Assert.Equal(new[] { new OsmMember(OsmKind.Way, 10, ""), new OsmMember(OsmKind.Node, 2, "platform"), new OsmMember(OsmKind.Node, 3, "platform") }, area.Members);
+
+        OsmDocument compiled = CityOsmProfile.Compile(native, map);
+        Assert.True(new CityOsmFileEdit(native, compiled, new float4(-100, -100, 100, 100)).IsEmpty);
+    }
+
+    [Fact]
+    public void RejectsEditsToDerivedStationAndSiteOwnership()
+    {
+        OsmDocument native = OsmDocument.Read(NativeProfile);
+        OsmDocument map = CityOsmProfile.Publish(native);
+        OsmRelation area = Assert.Single(map.Relations.Values, relation => CityOsm.Tag(relation, "public_transport") == "stop_area");
+        area.Members.RemoveAt(1);
+        FormatException changedArea = Assert.Throws<FormatException>(() => CityOsmProfile.Compile(native, map));
+        Assert.Contains($"relation {area.Id}", changedArea.Message);
+
+        map = CityOsmProfile.Publish(native);
+        map.Relations[20].Members[0] = new OsmMember(OsmKind.Way, 20, "owner");
+        FormatException changedOwner = Assert.Throws<FormatException>(() => CityOsmProfile.Compile(native, map));
+        Assert.Contains("relation 20", changedOwner.Message);
+    }
+
+    [Fact]
+    public void HidesExactCapturedCurveAndAcceptsAnAuthoredCurve()
+    {
+        const string initial = """
+            <osm version="0.6">
+              <node id="1" lat="0" lon="0"/>
+              <node id="2" lat="0" lon="0.0001"/>
+              <way id="3"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/>
+                <tag k="airimayor:curve" v="0,0,0,3,0,0,7,0,0,11,0,0"/>
+                <tag k="airimayor:ends" v="0,0,0,11,0,0"/>
+              </way>
+            </osm>
+            """;
+        OsmDocument native = OsmDocument.Read(initial);
+        OsmDocument map = CityOsmProfile.Publish(native);
+        Assert.DoesNotContain(CityOsm.CurveTag, map.Ways[3].Tags.Keys);
+        Assert.True(native.Ways[3].SameContent(CityOsmProfile.Compile(native, map).Ways[3]));
+        map.Ways[3].Tags[CityOsm.CurveTag] = "0,0,0,3,0,1,7,0,1,11,0,0";
+        Assert.Equal(map.Ways[3].Tags[CityOsm.CurveTag], CityOsmProfile.Compile(native, map).Ways[3].Tags[CityOsm.CurveTag]);
     }
 
     public void Dispose()

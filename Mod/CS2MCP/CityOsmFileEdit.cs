@@ -207,7 +207,7 @@ namespace CS2MCP
                 if (element is OsmWay way)
                 {
                     foreach (long id in way.NodeIds) Include(OsmKind.Node, id);
-                    IncludeWay(CityOsm.Tag(way, "airimayor:frontage"));
+                    IncludeWay(CityOsm.Tag(way, CityOsm.FrontageTag));
                 }
                 else if (element is OsmRelation relation)
                 {

@@ -47,6 +47,11 @@ namespace CS2MCP
             }
 
             var shapeNodes = new HashSet<long>(source.Ways.Values.Concat(target.Ways.Values).SelectMany(w => w.NodeIds));
+            var lotEntrances = after.Buildings.Where(building => building.EntranceId.HasValue)
+                .ToDictionary(building => building.EntranceId.Value, building => building.Id);
+            var entranceNodes = before.Buildings.Where(building => building.EntranceId.HasValue)
+                .Select(building => building.EntranceId.Value).ToHashSet();
+            entranceNodes.UnionWith(lotEntrances.Keys);
             var changedNodes = new HashSet<long>();
             foreach (long id in source.Nodes.Keys.Union(target.Nodes.Keys))
             {
@@ -63,6 +68,8 @@ namespace CS2MCP
                 if (edited != null) RequireInside(edited.Id, after.Positions[id], bounds);
                 changedNodes.Add(id);
                 bool point = CityOsmStandalonePoints.IsPoint(original) || CityOsmStandalonePoints.IsPoint(edited);
+                if (CityOsm.Tag(edited, CityOsm.EntranceTag) != null && !lotEntrances.ContainsKey(id))
+                    throw new FormatException($"Entrance {id} must sit on a building outline.");
                 if (point && shapeNodes.Contains(id))
                 {
                     throw new FormatException($"Use a separate node for point feature {id}.");
@@ -74,7 +81,8 @@ namespace CS2MCP
                 }
                 if (edited != null)
                 {
-                    CheckEditedTags(original, edited, "ele");
+                    if (entranceNodes.Contains(id)) CheckEditedTags(original, edited, "ele", CityOsm.EntranceTag);
+                    else CheckEditedTags(original, edited, "ele");
                     if (edited.Tags.ContainsKey("ele") && !math.isfinite(after.Positions[id].y))
                     {
                         throw new FormatException($"Node {id} needs a numeric elevation in meters.");
@@ -116,6 +124,8 @@ namespace CS2MCP
                     RequireInside(edited, after, bounds);
                     foreach (long node in edited.NodeIds)
                     {
+                        if (lotEntrances.TryGetValue(node, out long owner) && owner != edited.Id)
+                            throw new FormatException($"Entrance {node} belongs to building {owner}.");
                         if ((roadNodes.Contains(node) && lotNodes.Contains(node)) || CityOsmStandalonePoints.IsPoint(target.Nodes[node]))
                         {
                             throw new FormatException($"Way {edited.Id} needs a separate point at node {node} for each lot, point object and road junction.");
@@ -316,6 +326,22 @@ namespace CS2MCP
                 throw new FormatException($"Building {building.Id} requires four corners of a rectangular lot.");
             }
             return (center, quaternion.RotateY(-math.atan2(right.y, right.x)), size);
+        }
+
+        internal static IEnumerable<quaternion> LotRotations(quaternion rotation, float2 footprint, float2 size, float2? facing)
+        {
+            if (!math.all(math.abs(footprint - size) <= 0.1f))
+            {
+                if (!math.all(math.abs(footprint - size.yx) <= 0.1f)) yield break;
+                rotation = math.mul(rotation, quaternion.RotateY(math.PI * 0.5f));
+            }
+            int count = math.abs(size.x - size.y) <= 0.1f ? 4 : 2;
+            for (int i = 0; i < count; i++)
+            {
+                quaternion candidate = math.mul(rotation, quaternion.RotateY(2f * math.PI * i / count));
+                if (!facing.HasValue || math.dot(math.normalizesafe(math.forward(candidate).xz), facing.Value) >= 0.999f)
+                    yield return candidate;
+            }
         }
     }
 }

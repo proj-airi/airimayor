@@ -20,6 +20,7 @@ namespace CS2MCP
         {
             public long WayId;
             public CompositionFlags Upgrades;
+            public OsmRoadFeatureRequest Features;
             public Entity Entity, Preview, Prefab, Start, End;
             public Bezier4x3 Curve;
             public MapGrade? Grade;
@@ -83,6 +84,7 @@ namespace CS2MCP
                         found = candidate;
                     }
                     if (found == Entity.Null) throw new InvalidOperationException("Missing placement or attachment for OSM feature " + obj.WayId + ".");
+                    CheckOsmBuildingFrontage(obj, found);
                     used.Add(found);
                     OsmBuildingPlacement accepted = obj;
                     if (obj.CurbRequest.HasValue)
@@ -148,6 +150,7 @@ namespace CS2MCP
                     throw new InvalidOperationException("The preview changed the road grade for OSM way " + road.WayId + ".");
                 if (RoadUpgrades(found) != road.Upgrades)
                     throw new InvalidOperationException("The preview changed road upgrades for OSM way " + road.WayId + ".");
+                CheckOsmRoadFeatures(found, road.WayId, road.Features);
                 if (road.AddedUpgrades != default)
                 {
                     Entity composition = EntityManager.GetComponentData<Composition>(found).m_Edge;
@@ -167,7 +170,7 @@ namespace CS2MCP
                 m_OsmEdit.Edges.Add(new OsmRoadWitness
                 {
                     WayId = road.WayId, Upgrades = road.Upgrades, Entity = OsmAppliedIdentity(found), Preview = found, Prefab = road.Prefab, Start = start, End = finish,
-                    Curve = EntityManager.GetComponentData<Curve>(found).m_Bezier, Grade = road.Grade, Name = road.Name
+                    Curve = EntityManager.GetComponentData<Curve>(found).m_Bezier, Grade = road.Grade, Name = road.Name, Features = road.Features
                 });
                 nextNode = match.m_End;
                 progress = end;
@@ -241,6 +244,16 @@ namespace CS2MCP
                 math.abs(math.dot(obj.Rotation.value, transform.m_Rotation.value)) >= 0.9999f;
         }
 
+        private void CheckOsmBuildingFrontage(OsmBuildingPlacement placement, Entity entity)
+        {
+            if (placement.FrontageWay is not long way) return;
+            Entity access = EntityManager.GetComponentData<Game.Buildings.Building>(entity).m_RoadEdge;
+            Entity edge = OsmAppliedIdentity(access);
+            if (edge != Entity.Null && (edge == placement.FrontageEdge || m_OsmEdit.Edges.Any(road =>
+                road.WayId == way && (road.Entity == edge || road.Preview == access)))) return;
+            throw new InvalidOperationException($"Building {placement.WayId} does not connect to street way {way}.");
+        }
+
         private bool MatchesOsmFacilityUpgrade(OsmBuildingPlacement placement, Entity entity)
         {
             if (!EntityManager.HasComponent<Owner>(entity) ||
@@ -264,6 +277,18 @@ namespace CS2MCP
             if (!EntityManager.HasComponent<Composition>(entity)) return false;
             Entity edge = EntityManager.GetComponentData<Composition>(entity).m_Edge;
             return RequestHandlers.ReadRoadGrade(EntityManager, edge) == grade;
+        }
+
+        private void CheckOsmRoadFeatures(Entity entity, long way, OsmRoadFeatureRequest requested)
+        {
+            if (requested.IsEmpty) return;
+            Entity composition = EntityManager.GetComponentData<Composition>(entity).m_Edge;
+            OsmRoadFeatures? actual = OsmRoadComposition.Read(EntityManager, composition);
+            if (!actual.HasValue)
+                throw new InvalidOperationException($"The road features for way {way} could not be confirmed.");
+            string unmet = requested.Mismatch(actual.Value);
+            if (unmet != null)
+                throw new InvalidOperationException($"The game did not realize {unmet} on way {way}.");
         }
 
         private void VerifyAppliedOsmEdit()
@@ -290,11 +315,13 @@ namespace CS2MCP
                     math.distance(curve.c, item.Curve.c) > 0.5f || math.distance(curve.d, item.Curve.d) > 0.5f ||
                     (item.Grade.HasValue && !MatchesOsmGrade(entity, item.Grade.Value)))
                     throw new InvalidOperationException("The built network differs from the accepted preview.");
+                CheckOsmRoadFeatures(entity, item.WayId, item.Features);
             }
             foreach (var obj in m_OsmEdit.Objects)
             {
                 if (!IsAppliedOsmFeature(obj.Entity) || !MatchesOsmObject(obj.Placement, obj.Entity))
                     throw new InvalidOperationException("Placement could not be confirmed for OSM feature " + obj.Placement.WayId + ".");
+                CheckOsmBuildingFrontage(obj.Placement, obj.Entity);
             }
         }
 
