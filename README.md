@@ -42,7 +42,7 @@ flowchart TD
 
 ## Local OSM map
 
-The game creates one `city.osm` in the loaded city's working directory. The mayor searches and edits it using the local OSM profile. For example, search for `amenity=school` by matching its XML tag, then follow the way's node references for the lot. Use `list_prefabs` when the design calls for a specific asset. `query_osm` reports traffic, utility load, network connectivity and passenger service data.
+The game creates one `city.osm` in the loaded city's working directory. The mayor searches and edits it using the Cities: Skylines II OSM Profile. For example, search for `amenity=school` by matching its XML tag, then follow the way's node references for the lot. Use `list_prefabs` when the design calls for a specific asset. `query_osm` reports traffic, utility load, network connectivity and passenger service data.
 
 Saving the file requests construction. The game adds a chat receipt while checking the edit and updates it with the result. The mayor ends its turn after saving and continues from the receipt. A successful save reads the city again and writes actual geometry and assigned IDs. A declined save keeps the draft. Fix the reported problem and save a revised edit. When the city applied only part of an edit, review its report before changing the remaining proposal.
 
@@ -52,7 +52,7 @@ A building lot is a closed rectangular way. An `entrance` node between two corne
 
 Use the building way ID with `list_facility_upgrades` to find installed and available facility upgrades. Save an `airimayor:facility_upgrade:<exact upgrade name>=yes` tag on the building way to request installation. Save terrain grading independently so the game can check the current ground and application footprint. Physical demolition requires demolition permission. The game also checks construction permissions and keeps the player in control of simulation time.
 
-Run `dotnet test Mod.Tests --filter FullyQualifiedName~Osm` for the offline geometry and editing tests. The [single city map](docs/adr/0063-single-city-osm.md) and [local OSM profile](docs/adr/0065-local-osm-profile.md) decisions record the file and construction contract.
+Run `dotnet test Mod.Tests --filter FullyQualifiedName~Osm` for the offline geometry and editing tests. The [single city map](docs/adr/0063-single-city-osm.md) and [Cities: Skylines II OSM Profile](docs/adr/0065-local-osm-profile.md) decisions record the file and construction contract.
 
 ## Build
 

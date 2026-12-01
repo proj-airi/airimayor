@@ -112,7 +112,7 @@ _Avoid_: the set of places already built in a city
 The loaded city's editable OpenStreetMap file, in its local coordinate system. Ways describe streets, paths, tracks, utility lines and building lots. Relations describe administrative boundaries and passenger services. Point objects have their own nodes.
 _Avoid_: a public OpenStreetMap edit, a rendered city map, a saved game
 
-**Local OSM profile**:
+**Cities: Skylines II OSM Profile**:
 The mayor's instructions for describing city places and edits in the local OSM map. They use established OSM conventions for map features and a few tags for game-specific choices.
 _Avoid_: a published map standard, a separate file format
 

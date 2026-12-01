@@ -70,7 +70,7 @@ Vocabulary: [`CONTEXT.md`](../CONTEXT.md). Current open work: [`open-work.md`](.
 | [0062-osm-terrain-grading.md](./adr/0062-osm-terrain-grading.md) | Level terrain with a revision-checked local OSM edit |
 | [0063-single-city-osm.md](./adr/0063-single-city-osm.md) | Search and edit one ordinary city file, with native application on save |
 | [0064-city-conversations.md](./adr/0064-city-conversations.md) | Resume city conversations from saves and across mayor switches |
-| [0065-local-osm-profile.md](./adr/0065-local-osm-profile.md) | Use established OSM semantics in the editable city file |
+| [0065-local-osm-profile.md](./adr/0065-local-osm-profile.md) | Cities: Skylines II OSM Profile for the editable city file |
 
 ## Guide
 
