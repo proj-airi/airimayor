@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>airimayor.Agent</RootNamespace>
+    <AssemblyName>airimayor.Agent</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);MAAI001;MEAI001;OPENAI001;SCME0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI.Harness" Version="1.27.0" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="10.10.0" />
+    <PackageReference Include="Anthropic" Version="13.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="TraceProfile.json" LogicalName="airimayor.Agent.TraceProfile.json" />
+    <InternalsVisibleTo Include="airimayor.Tests" />
+    <InternalsVisibleTo Include="airimayor" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,4 @@
 using System;
-using AgentRuntime;
 using Xunit;
 
 namespace airimayor.Agent
@@ -32,6 +31,18 @@ namespace airimayor.Agent
             latch.Offer("map_image", "{\"x\":1,\"y\":2}", Jpeg);
             Assert.Equal("call-1", seenId);
             Assert.Equal(ToolPreview.DataUri(Jpeg), seenUri);
+        }
+
+        [Fact]
+        public void Codex_city_call_pairs_preview_by_wrapped_arguments()
+        {
+            var latch = new ToolPreviewLatch(null);
+            latch.Offer("screenshot", "{\"width\":1280}", Jpeg);
+
+            string uri = latch.Claim("codex", "mcp.city.screenshot",
+                "{\"server\":\"city\",\"tool\":\"screenshot\",\"arguments\":{\"width\":1280}}");
+
+            Assert.Equal(ToolPreview.DataUri(Jpeg), uri);
         }
 
         [Fact]

@@ -4,9 +4,10 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using AgentRuntime;
 using Xunit;
 
 namespace airimayor.Agent
@@ -53,7 +54,7 @@ namespace airimayor.Agent
                 HasContent = true,
                 Content = "{\"residential\":1}",
                 HasRawOutput = true,
-                RawOutput = "{\"output\":\"{\\\"residential\\\":1}\"}",
+                RawOutput = """{"result":{"content":[{"type":"text","text":"The adapter output differs from direct ACP content."}]}}""",
                 HasStatus = true,
                 Finished = true,
             });
@@ -62,7 +63,6 @@ namespace airimayor.Agent
             Assert.Equal("city_get_demand", row.Tool);
             Assert.Equal("{\"limit\":16}", row.Text);
             Assert.Equal("{\"residential\":1}", row.Result);
-            Assert.Equal("{\"output\":\"{\\\"residential\\\":1}\"}", row.Output);
             Assert.Equal(AgentStatus.Idle, row.Status);
 
             using (JsonDocument document = JsonDocument.Parse(row.ToJsonString()))
@@ -72,7 +72,37 @@ namespace airimayor.Agent
                 Assert.Equal("city_get_demand", root.GetProperty("tool").GetString());
                 Assert.Equal("{\"limit\":16}", root.GetProperty("text").GetString());
                 Assert.Equal("{\"residential\":1}", root.GetProperty("result").GetString());
-                Assert.Equal("{\"output\":\"{\\\"residential\\\":1}\"}", root.GetProperty("output").GetString());
+            }
+        }
+
+        [Fact]
+        public void Codex_tool_updates_project_mcp_text_without_forwarding_raw_output()
+        {
+            const string rawOutput = """
+                {"result":{"content":[{"type":"text","text":"{}"},{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}],"structuredContent":null,"_meta":null},"error":null}
+                """;
+            AcpToolState state = AcpToolState.Apply(null, "call-2", new AcpToolPatch
+            {
+                HasTitle = true,
+                Title = "mcp.city.screenshot",
+                HasRawInput = true,
+                RawInput = """{"server":"city","tool":"screenshot","arguments":{"width":720}}""",
+                HasRawOutput = true,
+                RawOutput = rawOutput,
+                HasStatus = true,
+                Finished = true,
+            });
+
+            SessionUpdate row = AcpChatMap.ToolRow(state);
+            string wire = row.ToJsonString();
+            Assert.Equal("{}", row.Result);
+            Assert.Equal("mcp.city.screenshot", row.Tool);
+            Assert.Equal(state.RawInput, row.Text);
+            Assert.Equal(rawOutput, state.RawOutput);
+            Assert.DoesNotContain("iVBORw0KGgo=", wire);
+            using (JsonDocument document = JsonDocument.Parse(wire))
+            {
+                Assert.False(document.RootElement.TryGetProperty("output", out _));
             }
         }
 
@@ -196,6 +226,51 @@ namespace airimayor.Agent
                     bool cancelled = await Task.WhenAny(tools.Cancelled.Task, Task.Delay(5000)) == tools.Cancelled.Task;
                     Assert.True(cancelled);
                     (await post).Dispose();
+                }
+            }
+        }
+
+        [Fact]
+        public async Task External_city_tool_calls_are_recorded_under_the_tool_server_call_id()
+        {
+            string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airimayor-record-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string directory;
+                using (var record = new SessionRecord("acp", new SessionRecordOptions { Root = root }, null))
+                using (ToolBridge bridge = ToolBridge.Start(new EchoTools(), () => false, "Be the mayor.", null, null, record))
+                using (var http = new HttpClient())
+                {
+                    directory = record.Directory;
+                    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bridge.Token);
+                    using (var request = new HttpRequestMessage(HttpMethod.Post, bridge.BaseUrl + "invoke"))
+                    {
+                        request.Headers.Add("X-Call-Id", "mcp-7");
+                        request.Content = new StringContent(
+                            "{\"name\":\"echo\",\"argumentsJson\":\"{}\"}", Encoding.UTF8, "application/json");
+                        using (HttpResponseMessage invoked = await http.SendAsync(request))
+                        {
+                            invoked.EnsureSuccessStatusCode();
+                        }
+                    }
+                }
+
+                var lines = System.IO.File.ReadAllLines(System.IO.Path.Combine(directory, SessionRecord.RecordsFile))
+                    .Select(line => JsonNode.Parse(line)).ToArray();
+                var finish = Assert.Single(lines.Where(line => (string)line["name"] == "city.tool.result"));
+                Assert.Equal("mcp-7", (string)finish["ids"]["toolCall"]);
+                var data = JsonNode.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(directory,
+                    (string)finish["attrs"]["airimayor.data"]["$asset"])));
+                var image = Assert.Single(data["files"].AsArray())["asset"];
+                Assert.Equal("image/png", (string)image["mediaType"]);
+                Assert.Equal(new byte[] { 104, 105 }, System.IO.File.ReadAllBytes(
+                    System.IO.Path.Combine(directory, (string)image["$asset"])));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(root))
+                {
+                    System.IO.Directory.Delete(root, true);
                 }
             }
         }

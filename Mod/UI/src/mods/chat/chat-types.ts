@@ -4,21 +4,11 @@ import type { PointedPlace } from "./place";
 // The transcript is a flat append-only log; snapshots only hydrate it on
 // session switch, live events append to it. See transcript.ts.
 
-export type AgentStatusText = "Idle" | "Thinking" | "Working" | "Interrupted" | "Error";
-
 export interface StateMessage {
   role: string;
   text: string;
   tool: string | null;
   places?: unknown;
-}
-
-export interface AgentContextInfo {
-  windowTokens: number;
-  estimatedTokens: number;
-  compactAtTokens: number;
-  source: string;
-  vision: boolean;
 }
 
 export type PlanPriority = "high" | "medium" | "low";
@@ -30,12 +20,25 @@ export interface PlanEntry {
   status: PlanStatus;
 }
 
+export interface ConversationState {
+  id?: string;
+  title?: string;
+  mayor: string;
+  mayors: string[];
+  save?: string;
+  ready: boolean;
+  decision: boolean;
+  canFork: boolean;
+  chats: { id: string; title?: string; mayor: string }[];
+}
+
 export interface AgentSnapshot {
   status: string;
   busy: boolean;
   pendingInputs: number;
+  conversation?: ConversationState;
+  notice?: string;
   session: string;
-  context?: AgentContextInfo;
   plan?: unknown;
   messages: StateMessage[];
 }
@@ -46,20 +49,18 @@ export type WireEventKind =
   | "status"
   | "user"
   | "error"
-  | "compact"
   | "turn"
-  | "progress"
   | "plan";
 
 export interface AgentWireEvent {
   kind: WireEventKind;
+  session?: string;
   text: string;
   tool?: string;
   status?: string;
   image?: string;
   callId?: string;
   result?: string;
-  output?: string;
   places?: unknown;
 }
 
@@ -74,7 +75,6 @@ export type ChatLine =
       name: string;
       args: string;
       result: string | null;
-      output: string | null;
       image: string | null;
       state: ToolRowState;
       callId?: string;

@@ -31,8 +31,12 @@ namespace airimayor
             GameManager.instance.localizationManager.AddSource("zh-HANS", new LocaleZhHans(m_Setting));
             AssetDatabase.global.LoadSettings(nameof(airimayor), m_Setting, new Setting(this));
             Setting.Instance = m_Setting;
+            m_Setting.LoadProviders();
+            m_Setting.CaptureAppliedMayor();
+            m_Setting.LoadAgents();
 
             // UIUpdate keeps running while the simulation is paused.
+            updateSystem.UpdateAt<ConversationSaveSystem>(SystemUpdatePhase.Serialize);
             updateSystem.UpdateAt<ToolQueueSystem>(SystemUpdatePhase.UIUpdate);
             updateSystem.UpdateAt<CS2MCP.BridgeSystem>(SystemUpdatePhase.UIUpdate);
             updateSystem.UpdateAt<CS2MCP.BridgeToolSystem>(SystemUpdatePhase.ToolUpdate);

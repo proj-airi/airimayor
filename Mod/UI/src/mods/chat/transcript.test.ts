@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { applyWireEvent, emptyTranscript } from "./transcript.ts";
+import { applyWireEvent, emptyTranscript, hydrateTranscript } from "./transcript.ts";
 
 let merged = emptyTranscript;
 merged = applyWireEvent(merged, {
@@ -21,7 +21,6 @@ merged = applyWireEvent(merged, {
   text: "{\"limit\":16}",
   status: "Idle",
   result: "{\"residential\":1}",
-  output: "{\"output\":true}",
 });
 assert.equal(merged.lines.length, 1);
 const row = merged.lines[0];
@@ -30,7 +29,6 @@ if (row.kind === "tool") {
   assert.equal(row.name, "city_get_demand");
   assert.equal(row.args, "{\"limit\":16}");
   assert.equal(row.result, "{\"residential\":1}");
-  assert.equal(row.output, "{\"output\":true}");
   assert.equal(row.state, "done");
 }
 
@@ -72,3 +70,7 @@ if (pointedLine.kind === "user") {
   assert.equal(pointedLine.places[0].name, "Point 1");
   assert.equal(pointedLine.places[0].x, 455);
 }
+
+assert.deepEqual(hydrateTranscript([{ role: "assistant", tool: null, text: "    find Main Street\n" }]).lines, [
+  { id: 0, kind: "assistant", text: "    find Main Street\n", streaming: false },
+]);

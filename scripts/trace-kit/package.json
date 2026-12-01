@@ -1,0 +1,50 @@
+{
+  "name": "airimayor-trace-check",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node prepare.mjs",
+    "check": "tsx check.ts",
+    "test": "tsx --test check.test.ts viewer-model.test.ts playback.test.ts viewer-session.test.ts viewer-worker.test.ts recording-analysis.test.ts city-view.test.ts city-chart.test.ts build-viewer.test.ts",
+    "build": "node build-viewer.mjs",
+    "test:ui": "node --test city-browser.test.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "generate-profile": "tsx generate-profile.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/comfortaa": "5.3.0",
+    "@iconify-json/mingcute": "1.2.8",
+    "@iconify-json/solar": "1.2.14",
+    "@moeru/std": "0.1.0-beta.17",
+    "@proj-airi/chromatic": "2.0.1",
+    "@vueuse/core": "14.4.0",
+    "comlink": "4.4.2",
+    "culori": "4.0.2",
+    "dockview-vue": "8.2.0",
+    "echarts": "6.1.0",
+    "es-toolkit": "1.51.0",
+    "floating-vue": "5.2.2",
+    "reka-ui": "2.10.3",
+    "tsx": "4.21.0",
+    "valibot": "1.4.2",
+    "vaul-vue": "0.4.1",
+    "virtua": "0.50.4",
+    "vue": "3.5.45",
+    "vue-i18n": "11.4.18",
+    "vue-json-pretty": "2.6.0"
+  },
+  "devDependencies": {
+    "@proj-airi/unocss-preset-chromatic": "2.0.1",
+    "@types/culori": "4.0.1",
+    "@types/node": "22.19.0",
+    "@unocss/reset": "66.7.5",
+    "esbuild": "0.27.7",
+    "magic-string": "0.30.21",
+    "playwright": "1.62.1",
+    "typescript": "5.9.3",
+    "unocss": "66.7.5",
+    "unplugin-vue": "8.0.1",
+    "vue-tsc": "3.3.14",
+    "yaml": "2.9.1"
+  }
+}

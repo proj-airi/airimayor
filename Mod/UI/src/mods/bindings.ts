@@ -10,6 +10,10 @@ export const sendChatMessage = (text: string): void => {
   trigger(mod.id, "send", text);
 };
 
+export const conversationCommand = (action: string, id?: string, title?: string): void => {
+  trigger(mod.id, "conversation", JSON.stringify({ action, id, title }));
+};
+
 export const interruptTurn = (): void => {
   trigger(mod.id, "interrupt");
 };
@@ -28,4 +32,8 @@ export const removePointedPlace = (id: string): void => {
 
 export const framePointedPlace = (placeJson: string): void => {
   trigger(mod.id, "framePlace", placeJson);
+};
+
+export const openChatLink = (url: string): void => {
+  trigger(mod.id, "openLink", url);
 };

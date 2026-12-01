@@ -40,7 +40,8 @@ const settleRunningTools = (lines: ChatLine[], state: ToolRowState): ChatLine[] 
 export function hydrateTranscript(messages: StateMessage[]): Transcript {
   const lines: ChatLine[] = [];
   messages.forEach((message) => {
-    const text = (message.text ?? "").trim();
+    const rawText = message.text ?? "";
+    const text = rawText.trim();
     const places = readPlaces(message.places);
     if (message.role === "tool") {
       lines.push({
@@ -49,7 +50,6 @@ export function hydrateTranscript(messages: StateMessage[]): Transcript {
         name: message.tool ?? "tool",
         args: "",
         result: text.length > 0 ? text : null,
-        output: null,
         image: null,
         state: "done",
       });
@@ -63,7 +63,7 @@ export function hydrateTranscript(messages: StateMessage[]): Transcript {
     } else if (message.role === "error") {
       lines.push({ id: lines.length, kind: "error", text });
     } else {
-      lines.push({ id: lines.length, kind: "assistant", text, streaming: false });
+      lines.push({ id: lines.length, kind: "assistant", text: truncate(rawText), streaming: false });
     }
   });
   return { lines, nextId: lines.length };
@@ -100,7 +100,6 @@ const applyAcpTool = (transcript: Transcript, event: AgentWireEvent): Transcript
       name: event.tool ?? open.name,
       args: truncate(event.text ?? ""),
       result: result === undefined ? open.result : result,
-      output: event.output ?? open.output,
       image: event.image ? event.image : open.image,
       state: acpToolState(event.status),
     };
@@ -113,7 +112,6 @@ const applyAcpTool = (transcript: Transcript, event: AgentWireEvent): Transcript
     name: event.tool ?? "tool",
     args: truncate(event.text ?? ""),
     result: result === undefined ? null : result,
-    output: event.output ?? null,
     image: event.image ?? null,
     state: acpToolState(event.status),
   }));
@@ -186,7 +184,6 @@ export function applyWireEvent(
         name: event.tool ?? "tool",
         args: truncate(text),
         result: null,
-        output: null,
         image: null,
         state: "running",
       }));
@@ -217,8 +214,6 @@ export function applyWireEvent(
       }
       return push(transcript, settled, (id) => ({ id, kind: "error", text }));
     }
-    case "progress":
-    case "compact":
     case "plan":
     default: {
       return transcript;

@@ -1,14 +1,16 @@
-using AgentRuntime;
+using System.Threading.Tasks;
+using airimayor.Agent;
 
 namespace airimayor.Host
 {
     /// <summary>
-    /// The loaded-city runtime. The UI system creates and clears it.
+    /// The loaded city's mayor session. The UI system creates and clears it.
     /// Mod unload disposes it if the UI system has not yet.
     /// </summary>
     internal static class AgentSessionHost
     {
         public static IAgentSession Current { get; set; }
+        internal static Task Closed { get; set; } = Task.CompletedTask;
     }
 
     /// <summary>
@@ -21,19 +23,19 @@ namespace airimayor.Host
     {
         public static void Info(string source, string message)
         {
-            AgentObservability timeline = AgentSessionHost.Current?.Timeline;
-            if (timeline != null)
+            SessionRecord record = AgentSessionHost.Current?.Record;
+            if (record != null)
             {
-                timeline.System(source, message);
+                record.System(source, message);
                 return;
             }
-            Mod.log.Info(source + ": " + AgentObservability.RedactSecrets(message));
+            Mod.log.Info(source + ": " + SessionRecord.RedactSecrets(message));
         }
 
         public static void Warn(string source, string message)
         {
-            AgentSessionHost.Current?.Timeline?.Error(source, message);
-            Mod.log.Warn(source + ": " + AgentObservability.RedactSecrets(message));
+            AgentSessionHost.Current?.Record?.Error(source, message);
+            Mod.log.Warn(source + ": " + SessionRecord.RedactSecrets(message));
         }
     }
 }

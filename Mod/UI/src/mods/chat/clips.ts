@@ -1,53 +1,7 @@
 import type { PointedPlace } from "./place";
 
-// Inline place references in assistant text. A clip names a place the
-// camera can visit: <clip kind="building" index="18432" version="7">the
-// school</clip>. Malformed tags are not clips; the text stays as written
-// so a bad tag can never break a message.
-export type MessageSegment = { kind: "text"; text: string } | { kind: "clip"; place: PointedPlace };
-
-// Gameface wraps flex items, not words inside a text node. A clip sitting in
-// one text run is stretched to the height of that run, so each wrap unit is
-// its own item: a word, one wide character, or a forced line break.
-export type InlineRun = { kind: "text"; text: string } | { kind: "break" };
-
-const wideCharacter = /[\u2e80-\u9fff\u3000-\u303f\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/;
-
-export const splitInlineRuns = (text: string): InlineRun[] => {
-  const normalized = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const runs: InlineRun[] = [];
-  let word = "";
-  const flush = () => {
-    if (word.length === 0) {
-      return;
-    }
-    runs.push({ kind: "text", text: word });
-    word = "";
-  };
-  for (const character of normalized) {
-    if (character === "\n") {
-      flush();
-      runs.push({ kind: "break" });
-      continue;
-    }
-    if (character === " " || character === "\t") {
-      word += character;
-      flush();
-      continue;
-    }
-    if (wideCharacter.test(character)) {
-      flush();
-      runs.push({ kind: "text", text: character });
-      continue;
-    }
-    word += character;
-  }
-  flush();
-  return runs;
-};
-
 const kinds = ["building", "road", "water", "sewage", "cable", "point"];
-const tag = /<clip\s([^<>]*)>([^<>]*)<\/clip>/g;
+const tag = /<clip\s([^<>]*)>([^<>]*)<\/clip>/y;
 const attr = /(\w+)="([^"]*)"/g;
 // A clip label is a short name. Anything longer is a model slip (half the
 // reply inside one tag); leave it as text instead of a giant card.
@@ -66,29 +20,6 @@ const readInt = (value: string | undefined): number | null =>
 
 const readFloat = (value: string | undefined): number | null =>
   readNumber(value, (parsed) => Number.isFinite(parsed));
-
-export const parseMessageClips = (text: string): MessageSegment[] => {
-  const segments: MessageSegment[] = [];
-  let rest = 0;
-  tag.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = tag.exec(text)) !== null) {
-    if (match.index > rest) {
-      segments.push({ kind: "text", text: text.slice(rest, match.index) });
-    }
-    rest = match.index + match[0].length;
-    const place = readClip(match[1], match[2], segments.length);
-    if (place === null) {
-      segments.push({ kind: "text", text: match[0] });
-    } else {
-      segments.push({ kind: "clip", place });
-    }
-  }
-  if (rest < text.length) {
-    segments.push({ kind: "text", text: text.slice(rest) });
-  }
-  return segments;
-};
 
 const readClip = (attrs: string, label: string, key: number): PointedPlace | null => {
   const values: Record<string, string> = {};
@@ -134,4 +65,13 @@ const readClip = (attrs: string, label: string, key: number): PointedPlace | nul
     endX: endX ?? undefined,
     endZ: endZ ?? undefined,
   };
+};
+
+export const readMessageClip = (source: string, start: number, end: number) => {
+  tag.lastIndex = start;
+  const match = tag.exec(source);
+  if (match === null || tag.lastIndex > end) {
+    return null;
+  }
+  return { end: tag.lastIndex, place: readClip(match[1], match[2], start) };
 };

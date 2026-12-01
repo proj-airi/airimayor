@@ -1,6 +1,6 @@
 # Session follows the loaded city
 
-Status: accepted
+Status: superseded by [0064](0058-city-conversations.md)
 
 The Agent is a mayor of the current save, not a cloud workspace. Switching cities clears the session. Leaving GameMode.Game (main menu or other non-Game modes) disposes the session and rejects Send. Restoring a save into a continuing session, and multiple concurrent sessions, remain long-term goals.
 

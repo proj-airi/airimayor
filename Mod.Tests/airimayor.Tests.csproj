@@ -10,9 +10,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.AI" Version="10.8.3" />
-    <PackageReference Include="System.ClientModel" Version="1.14.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="dotacp.protocol" Version="2026.7.19" />
+    <PackageReference Include="StreamJsonRpc" Version="2.7.76" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -20,7 +20,7 @@
     </PackageReference>
   </ItemGroup>
 
-    <ItemGroup>
+  <ItemGroup>
     <Compile Include="..\Mod\CS2MCP\MapRgb.cs" Link="Production\MapRgb.cs" />
     <Compile Include="..\Mod\CS2MCP\MapImageModel.cs" Link="Production\MapImageModel.cs" />
     <Compile Include="..\Mod\CS2MCP\MapStrokeRaster.cs" Link="Production\MapStrokeRaster.cs" />
@@ -38,10 +38,12 @@
     <Compile Include="..\Mod\CS2MCP\TypedNetworkMath.cs" Link="Production\TypedNetworkMath.cs" />
     <Compile Include="..\Mod\CS2MCP\SimWait.cs" Link="Production\SimWait.cs" />
     <Compile Include="..\Mod\Host\PointedPlaceText.cs" Link="Production\PointedPlaceText.cs" />
+    <Compile Include="..\Mod\Host\AcpSession.cs" Link="Production\AcpSession.cs" />
+    <Compile Include="..\Mod\Host\AcpConnection.cs" Link="Production\AcpConnection.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentRuntime\AgentRuntime.csproj" />
+    <ProjectReference Include="..\Agent\airimayor.Agent.csproj" />
     <Reference Include="Unity.Entities" HintPath="$(GameManagedPath)\Unity.Entities.dll" />
     <Reference Include="Unity.Mathematics" HintPath="$(GameManagedPath)\Unity.Mathematics.dll" />
   </ItemGroup>

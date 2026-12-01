@@ -1,10 +1,15 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
+using airimayor.Agent;
 using airimayor.Host;
 using Colossal.Serialization.Entities;
 using Game;
+using Game.SceneFlow;
 using Game.Simulation;
 using UnityEngine.Scripting;
 
@@ -23,6 +28,8 @@ namespace CS2MCP
 
         private IRequestHandlerAdapter m_Handlers;
         private SimulationSystem m_SimulationSystem;
+        private TimeSystem m_TimeSystem;
+        private volatile SimulationStamp m_Clock;
         private uint m_FrameIndexAtLoad;
         private float m_WaitRestoreSpeed = -1f;
         private float m_WaitRunSpeed = 8f;
@@ -40,7 +47,14 @@ namespace CS2MCP
         /// component removal, tax parameter unlocks...) may not have run yet,
         /// so lock states read from ECS can be stale.
         /// </summary>
+        internal Guid CityLoadId { get; private set; } = Guid.NewGuid();
         public bool SimulationHasTickedSinceLoad { get; private set; } = true;
+
+        /// <summary>
+        /// Latest simulation clock, published once per update on the
+        /// simulation thread. Null outside a loaded city. Safe from any thread.
+        /// </summary>
+        public SimulationStamp Clock => m_Clock;
 
         /// <summary>Frame at which a timed wait ends (0 = no wait active).</summary>
         public uint AutoPauseTargetFrame { get; private set; }
@@ -89,12 +103,14 @@ namespace CS2MCP
             Instance = this;
             m_Handlers = new HotReloadRequestHandlerSlot(this, new RequestHandlers(this));
             m_SimulationSystem = base.World.GetOrCreateSystemManaged<SimulationSystem>();
+            m_TimeSystem = base.World.GetOrCreateSystemManaged<TimeSystem>();
         }
 
         [Preserve]
         protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
         {
             base.OnGameLoadingComplete(purpose, mode);
+            CityLoadId = Guid.NewGuid();
             m_FrameIndexAtLoad = m_SimulationSystem.frameIndex;
             SimulationHasTickedSinceLoad = false;
         }
@@ -102,6 +118,7 @@ namespace CS2MCP
         [Preserve]
         protected override void OnUpdate()
         {
+            PublishClock();
             if (!SimulationHasTickedSinceLoad && m_SimulationSystem.frameIndex != m_FrameIndexAtLoad)
             {
                 SimulationHasTickedSinceLoad = true;
@@ -157,6 +174,13 @@ namespace CS2MCP
             }
             while (m_Pending.TryDequeue(out BridgeRequest request))
             {
+                if (request.CancellationToken.IsCancellationRequested)
+                {
+                    request.Complete(BridgeResponse.Error(BridgeErrorKind.Conflict, "The request ended before the city received it."));
+                    continue;
+                }
+                request.Applied = m_Clock;
+                request.QueuedMs = (Stopwatch.GetTimestamp() - request.EnqueuedTimestamp) * 1000 / Stopwatch.Frequency;
                 BridgeResponse response;
                 try
                 {
@@ -192,12 +216,15 @@ namespace CS2MCP
         /// on the simulation main thread; the returned task completes when the
         /// handler (and any multi-frame tool pipeline) is done.
         /// </summary>
-        public Task<BridgeResponse> InvokeAsync(string path, IReadOnlyDictionary<string, string> query = null, string body = null)
+        public Task<BridgeResponse> InvokeAsync(string path, IReadOnlyDictionary<string, string> query = null, string body = null,
+            CancellationToken cancellationToken = default)
         {
             var request = new BridgeRequest
             {
                 Path = path,
                 Body = body ?? string.Empty,
+                CancellationToken = cancellationToken,
+                EnqueuedTimestamp = Stopwatch.GetTimestamp(),
             };
             if (query != null)
             {
@@ -208,6 +235,37 @@ namespace CS2MCP
             }
             m_Pending.Enqueue(request);
             return request.CompletionTask;
+        }
+
+        private void PublishClock()
+        {
+            GameManager manager = GameManager.instance;
+            if (manager == null || manager.gameMode != GameMode.Game || manager.isGameLoading)
+            {
+                m_Clock = null;
+                return;
+            }
+            uint frame = m_SimulationSystem.frameIndex;
+            float speed = m_SimulationSystem.selectedSpeed;
+            SimulationStamp last = m_Clock;
+            if (last != null && last.Frame == frame && last.Speed == speed)
+            {
+                return;
+            }
+            m_Clock = new SimulationStamp(frame, GameTime(), speed);
+        }
+
+        private string GameTime()
+        {
+            try
+            {
+                return m_TimeSystem.GetCurrentDateTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                // Same guard as the state read: the date is unavailable early in a load.
+                return null;
+            }
         }
 
         [Preserve]

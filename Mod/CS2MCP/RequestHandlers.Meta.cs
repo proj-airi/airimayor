@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
+using Colossal;
+using Colossal.IO.AssetDatabase;
 using Game.Areas;
 using Game.SceneFlow;
 using Game.Simulation;
 using Game.Tools;
+using Game.UI;
 using Game.UI.Menu;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using UnityEngine;
 
 namespace CS2MCP
 {
@@ -118,24 +123,74 @@ namespace CS2MCP
                 ? rawName
                 : $"CS2MCP {DateTime.Now:yyyy-MM-dd HH-mm-ss}";
 
+            _ = QueueCitySaveAsync(request, name, m_System.CityLoadId);
+            return null;
+        }
+
+        private async Task QueueCitySaveAsync(BridgeRequest request, string name, Guid cityLoadId)
+        {
+            try
+            {
+                await TaskManager.instance.EnqueueTask(SaveHelpers.kSaveLoadTaskName, async () =>
+                {
+                    try
+                    {
+                        request.Complete(await SaveCurrentCityAsync(request, name, cityLoadId));
+                    }
+                    catch (Exception exception)
+                    {
+                        FailSave(exception);
+                    }
+                });
+            }
+            catch (Exception exception)
+            {
+                FailSave(exception);
+            }
+
+            void FailSave(Exception exception)
+            {
+                airimayor.Mod.log.Warn(exception, "The city save failed.");
+                request.Complete(BridgeResponse.Error(BridgeErrorKind.Internal, $"The game could not save '{name}'."));
+            }
+        }
+
+        private async Task<BridgeResponse> SaveCurrentCityAsync(BridgeRequest request, string name, Guid cityLoadId)
+        {
+            if (request.CancellationToken.IsCancellationRequested)
+                return BridgeResponse.Error(BridgeErrorKind.Conflict, "The save request ended before the game started saving.");
+
+            GameManager manager = GameManager.instance;
+            if (!ReferenceEquals(BridgeSystem.Instance, m_System) || m_System.CityLoadId != cityLoadId
+                || !World.IsCreated || manager == null || manager.isGameLoading)
+                return BridgeResponse.Error(BridgeErrorKind.Conflict, "The city changed before the game could save.");
+            if (!TryGetCity(out _, out BridgeResponse error)) return error;
+
             MenuUISystem menu = World.GetExistingSystemManaged<MenuUISystem>();
             if (menu == null)
-            {
-                return BridgeResponse.Error(BridgeErrorKind.Unavailable, "menu system unavailable");
-            }
-            var saveInfo = menu.GetSaveInfo(autoSave: false);
-            // The save pipeline requires a preview texture (null crashes it) —
-            // capture one exactly like AutoSaveSystem does.
-            UnityEngine.RenderTexture preview = Game.UI.ScreenCaptureHelper.CreateRenderTarget("PreviewSaveGame-CS2MCP", 680, 383);
-            Game.UI.ScreenCaptureHelper.CaptureScreenshot(UnityEngine.Camera.main, preview, new MenuHelpers.SaveGamePreviewSettings());
-            _ = GameManager.instance.Save(name, saveInfo, Colossal.IO.AssetDatabase.AssetDatabase.user, preview);
+                return BridgeResponse.Error(BridgeErrorKind.Unavailable, "The game's save menu is unavailable.");
 
-            return BridgeResponse.Json(new
+            bool saved = false;
+            void OnSaveLoad(string saveName, string previewUri, bool start, bool success)
             {
-                saving = true,
-                name,
-                note = "save runs asynchronously; it appears in the game's load menu when finished",
-            });
+                if (!start && string.Equals(saveName, name, StringComparison.Ordinal)) saved = success;
+            }
+
+            RenderTexture preview = ScreenCaptureHelper.CreateRenderTarget("PreviewSaveGame-CS2MCP", 680, 383);
+            manager.onGameSaveLoad += OnSaveLoad;
+            try
+            {
+                ScreenCaptureHelper.CaptureScreenshot(Camera.main, preview, new MenuHelpers.SaveGamePreviewSettings());
+                bool finished = await manager.Save(name, menu.GetSaveInfo(autoSave: false), AssetDatabase.user, preview);
+                return finished && saved
+                    ? BridgeResponse.Json(new { saved = true, name })
+                    : BridgeResponse.Error(BridgeErrorKind.Internal, $"The game could not save '{name}'.");
+            }
+            finally
+            {
+                manager.onGameSaveLoad -= OnSaveLoad;
+                UnityEngine.Object.Destroy(preview);
+            }
         }
 
         private BridgeResponse GetTilesInfo(BridgeRequest request)

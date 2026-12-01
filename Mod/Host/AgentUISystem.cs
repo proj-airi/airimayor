@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
 using System.Threading;
-using AgentRuntime;
+using System.Text.Json.Nodes;
+using airimayor.Agent;
 using Colossal.Serialization.Entities;
 using Colossal.UI.Binding;
 using Game;
@@ -23,8 +25,8 @@ namespace airimayor.Host
         private const string Group = "airimayor";
         private const int MaxEventsPerUpdate = 32;
 
-        private readonly ConcurrentQueue<SessionUpdate> m_Events =
-            new ConcurrentQueue<SessionUpdate>();
+        private readonly ConcurrentQueue<(IAgentSession Owner, SessionUpdate Update)> m_Events =
+            new ConcurrentQueue<(IAgentSession, SessionUpdate)>();
         private ValueBinding<string> m_StateBinding;
         private ValueBinding<string> m_PlacesBinding;
         private ValueBinding<string> m_PointModeBinding;
@@ -32,9 +34,10 @@ namespace airimayor.Host
         private EventBinding<string> m_EventBinding;
         private int m_StateDirty;
         private IAgentSession m_Session;
+        private Action<SessionUpdate> m_Receive;
         private SessionUpdate m_DeferredEvent;
         private int m_Reopen;
-        private bool m_AutoStartSent;
+        private bool m_OpenWhenCityReady;
 
         private void OnHeadApplied()
         {
@@ -100,9 +103,31 @@ namespace airimayor.Host
                 "framePlace",
                 OnFramePlace,
                 ValueReaders.Create<string>()));
+            AddBinding(new TriggerBinding<string>(
+                Group,
+                "openLink",
+                OnOpenLink,
+                ValueReaders.Create<string>()));
 
+            BindConversations();
             Setting.HeadApplied += OnHeadApplied;
             PushState();
+        }
+
+        private static void OnOpenLink(string url)
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out Uri address) &&
+                (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp))
+            {
+                UnityEngine.Application.OpenURL(address.AbsoluteUri);
+            }
+        }
+
+        [Preserve]
+        protected override void OnGamePreload(Purpose purpose, GameMode mode)
+        {
+            base.OnGamePreload(purpose, mode);
+            LeaveGameSession();
         }
 
         [Preserve]
@@ -115,17 +140,16 @@ namespace airimayor.Host
                 return;
             }
 
-            ClearPointedPlaces();
-            CloseSession();
-            OpenSession();
-            ResetSessionState();
+            m_OpenWhenCityReady = true;
             PushState();
         }
 
         private void LeaveGameSession()
         {
+            m_OpenWhenCityReady = false;
             ClearPointedPlaces();
             CloseSession();
+            ClearCity();
             ResetSessionState();
             PushState();
         }
@@ -140,25 +164,22 @@ namespace airimayor.Host
 
         private void OnSend(string text)
         {
-            if (!IsInLoadedCity() || m_Session == null)
-            {
-                return;
-            }
-            System.Collections.Generic.List<PointedPlace> places = PointedPlaces().TakeDraft();
+            if (!IsInLoadedCity() || m_Conversations == null || m_NeedsDecision) return;
+            var places = PointedPlaces().TakeDraft();
             string words = text ?? "";
-            if (string.IsNullOrWhiteSpace(words) && places.Count == 0)
+            if (string.IsNullOrWhiteSpace(words) && places.Count == 0) return;
+            try
             {
-                return;
+                if (!PrepareToSend()) return;
+                Interlocked.Exchange(ref m_Sending, 1);
+                m_Session.Prompt(places.Count == 0 ? words : PointedPlaceText.Compose(words, places),
+                    places.Count == 0 ? words : words.Trim(), places.Count == 0 ? null : PointedPlaceText.ToJson(places));
             }
-            if (places.Count == 0)
+            catch (Exception error) when (IsConversationError(error))
             {
-                m_Session.Prompt(words);
-                return;
+                Interlocked.Exchange(ref m_Sending, 0);
+                ReportConversationError(error.Message);
             }
-            m_Session.Prompt(
-                PointedPlaceText.Compose(words, places),
-                words.Trim(),
-                PointedPlaceText.ToJson(places));
         }
 
         private void OnPointMode(string mode)
@@ -227,48 +248,42 @@ namespace airimayor.Host
             m_Session?.Cancel();
         }
 
-        private void OpenSession()
+        private string CityName()
         {
-            m_Session = AgentSessionHost.Current = AgentHead.Open();
-            m_Session.Updated += OnAgentEvent;
-            Mod.log.Info("agent session opened " + m_Session.Timeline.SessionId);
+            return World.GetOrCreateSystemManaged<Game.City.CityConfigurationSystem>().cityName;
         }
 
         private void ResetSessionState()
         {
             while (m_Events.TryDequeue(out _)) { }
             m_DeferredEvent = null;
-            m_AutoStartSent = false;
             Interlocked.Exchange(ref m_StateDirty, 1);
         }
 
         private void CloseSession()
         {
-            if (m_Session == null)
-            {
-                return;
-            }
-            m_Session.Updated -= OnAgentEvent;
-            Mod.log.Info("agent session closed " + m_Session.Timeline.SessionId);
-            if (ReferenceEquals(AgentSessionHost.Current, m_Session))
-            {
-                AgentSessionHost.Current = null;
-            }
-            m_Session.Dispose();
+            Interlocked.Exchange(ref m_Sending, 0);
+            m_Conversation?.Close();
+            m_Conversation = null;
+            IAgentSession session = m_Session;
+            if (session == null) return;
             m_Session = null;
+            session.Updated -= m_Receive;
+            m_Receive = null;
+            Mod.log.Info("agent session closed " + session.Record.SessionId);
+            if (ReferenceEquals(AgentSessionHost.Current, session))
+                AgentSessionHost.Current = null;
+            AgentSessionHost.Closed = session is ClientSession builtIn ? builtIn.CloseAsync() : ((AcpSession)session).CloseAsync();
         }
 
-        private void OnAgentEvent(SessionUpdate agentEvent)
+        private void OnAgentEvent(IAgentSession owner, SessionUpdate agentEvent)
         {
-            if (agentEvent == null)
-            {
-                return;
-            }
-            m_Events.Enqueue(agentEvent);
-            if (NeedsStateSnapshot(agentEvent))
-            {
-                Interlocked.Exchange(ref m_StateDirty, 1);
-            }
+            if (!ReferenceEquals(m_Session, owner) || agentEvent == null) return;
+            if (agentEvent.Kind == "turn" || agentEvent.Kind == "error" ||
+                agentEvent.Kind == "status" && agentEvent.Status == AgentStatus.Interrupted)
+                Interlocked.Exchange(ref m_Sending, 0);
+            m_Events.Enqueue((owner, agentEvent));
+            if (NeedsStateSnapshot(agentEvent)) NotifyConversationChanged();
         }
 
         private static bool NeedsStateSnapshot(SessionUpdate agentEvent)
@@ -276,9 +291,7 @@ namespace airimayor.Host
             if (agentEvent.Kind == "user" ||
                 agentEvent.Kind == "error" ||
                 agentEvent.Kind == "turn" ||
-                agentEvent.Kind == "compact" ||
                 agentEvent.Kind == "tool" ||
-                agentEvent.Kind == "delta" ||
                 agentEvent.Kind == "plan")
             {
                 return true;
@@ -296,17 +309,20 @@ namespace airimayor.Host
         protected override void OnUpdate()
         {
             base.OnUpdate();
-            TryAutoStart();
-            if (Interlocked.Exchange(ref m_Reopen, 0) == 1 && IsInLoadedCity())
+            if (Interlocked.Exchange(ref m_Reopen, 0) == 1 && m_Conversations != null && IsInLoadedCity())
+                Select(m_Chat, AgentHead.Key(Setting.AppliedMayor));
+            if (m_OpenWhenCityReady && IsInLoadedCity())
             {
-                CloseSession();
-                OpenSession();
-                ResetSessionState();
+                m_OpenWhenCityReady = false;
+                OpenCity();
             }
+            OpenSelected();
             int processed = 0;
             while (processed < MaxEventsPerUpdate && TryDequeueForUi(out SessionUpdate agentEvent))
             {
-                m_EventBinding.Trigger(agentEvent.ToJsonString());
+                JsonObject update = JsonNode.Parse(agentEvent.ToJsonString()).AsObject();
+                update["session"] = m_Session.Record.SessionId;
+                m_EventBinding.Trigger(update.ToJsonString());
                 processed++;
             }
             if (Interlocked.Exchange(ref m_StateDirty, 0) == 1)
@@ -316,26 +332,6 @@ namespace airimayor.Host
             PublishPointedPlaces();
         }
 
-        private void TryAutoStart()
-        {
-            GameManager manager = GameManager.instance;
-            if (manager == null || manager.gameMode != GameMode.Game || manager.isGameLoading)
-            {
-                m_AutoStartSent = false;
-                return;
-            }
-            if (m_AutoStartSent || !Setting.StaticAutoStart)
-            {
-                return;
-            }
-            if (m_Session == null)
-            {
-                return;
-            }
-            m_AutoStartSent = true;
-            m_Session.Prompt(Setting.StaticStartupPrompt);
-        }
-
         private bool TryDequeueForUi(out SessionUpdate agentEvent)
         {
             if (m_DeferredEvent != null)
@@ -343,7 +339,7 @@ namespace airimayor.Host
                 agentEvent = m_DeferredEvent;
                 m_DeferredEvent = null;
             }
-            else if (!m_Events.TryDequeue(out agentEvent))
+            else if (!TryTakeCurrent(out agentEvent))
             {
                 return false;
             }
@@ -354,7 +350,7 @@ namespace airimayor.Host
             }
 
             var text = new StringBuilder(agentEvent.Text ?? "");
-            while (m_Events.TryDequeue(out SessionUpdate next))
+            while (TryTakeCurrent(out SessionUpdate next))
             {
                 if (next.Kind != "delta")
                 {
@@ -372,9 +368,23 @@ namespace airimayor.Host
             return true;
         }
 
+        private bool TryTakeCurrent(out SessionUpdate update)
+        {
+            while (m_Events.TryDequeue(out var entry))
+            {
+                if (ReferenceEquals(m_Session, entry.Owner))
+                {
+                    update = entry.Update;
+                    return true;
+                }
+            }
+            update = null;
+            return false;
+        }
+
         private void PushState()
         {
-            string json = m_Session == null ? "{}" : m_Session.ChatStateJson();
+            string json = ConversationState().ToJsonString();
             if (m_StateBinding.value != json)
             {
                 m_StateBinding.Update(json);
@@ -385,6 +395,7 @@ namespace airimayor.Host
         protected override void OnDestroy()
         {
             Setting.HeadApplied -= OnHeadApplied;
+            m_Saves.Capture = null;
             CloseSession();
             base.OnDestroy();
         }
