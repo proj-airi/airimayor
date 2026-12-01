@@ -96,7 +96,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="dotacp.client" Version="2026.7.19" />
+		<PackageReference Include="dotacp.protocol" Version="2026.7.19" />
+		<PackageReference Include="StreamJsonRpc" Version="2.7.76" />
 		<PackageReference Include="SkiaSharp" Version="4.158.0" />
 		<PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.158.0" GeneratePathProperty="true" />
 	</ItemGroup>

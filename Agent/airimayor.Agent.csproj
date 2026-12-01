@@ -19,6 +19,7 @@
   <ItemGroup>
     <EmbeddedResource Include="TraceProfile.json" LogicalName="airimayor.Agent.TraceProfile.json" />
     <InternalsVisibleTo Include="airimayor.Tests" />
+    <InternalsVisibleTo Include="airimayor" />
   </ItemGroup>
 
 </Project>

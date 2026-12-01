@@ -53,6 +53,7 @@ namespace airimayor.Tests
             public int Subscribers => Updated?.GetInvocationList().Length ?? 0;
 
             public SessionRecord Record => null;
+            public AgentStatus Status => AgentStatus.Idle;
 
             public void Prompt(string text)
             {

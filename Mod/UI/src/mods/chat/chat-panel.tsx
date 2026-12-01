@@ -8,6 +8,7 @@ import { MessageList } from "./message-list";
 import { PlanStrip } from "./plan-strip";
 import { StatusBar } from "./status-bar";
 import { Composer } from "./composer";
+import { ConversationControls } from "./conversation-controls";
 import { setPanelOpen, usePanelOpen } from "./panel-visibility";
 import {
   clampPanelFrame,
@@ -164,7 +165,7 @@ export const ChatPanel = ({ children }: { children?: ReactNode }) => {
     const target = event.target as HTMLElement | null;
     if (
       target?.closest(
-        `.${styles.messageList}, .${styles.statusBar}, .${styles.planStrip}, .${styles.composer}, button, textarea, input`,
+        `.${styles.messageList}, .${styles.statusBar}, .${styles.planStrip}, .${styles.composer}, .${styles.conversationControls}, button, textarea, input`,
       )
     ) {
       return;
@@ -199,19 +200,21 @@ export const ChatPanel = ({ children }: { children?: ReactNode }) => {
           onMouseDown={onDockMouseDown}
         >
           <Panel
-            header={text("Title", "AIRI Mayor")}
+            header={chat.conversation?.title || text("Title", "AIRI Mayor")}
             focusKey={FOCUS_AUTO}
             className={styles.panelColumn}
             onClose={() => setPanelOpen(false)}
             footer={
               <Composer
-                loading={chat.session === ""}
+                loading={chat.session === "" || chat.conversation?.ready === false}
                 busy={chat.busy}
                 onSend={chat.send}
                 onInterrupt={chat.interrupt}
               />
             }
           >
+            {chat.conversation && <ConversationControls conversation={chat.conversation} busy={chat.busy} />}
+            {chat.notice && <div className={styles.conversationNotice} role="status">{chat.notice}</div>}
             <StatusBar status={chat.status} busy={chat.busy} pending={chat.pending} />
             <PlanStrip plan={chat.plan} />
             <MessageList lines={chat.lines} busy={chat.busy} />

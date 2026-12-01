@@ -14,6 +14,7 @@ namespace airimayor.Agent
 
         /// <summary>This session's record. City code writes its notes here while the session is live.</summary>
         SessionRecord Record { get; }
+        AgentStatus Status { get; }
 
         void Prompt(string text);
 

@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using airimayor.Agent;
 
@@ -38,8 +41,38 @@ namespace airimayor.Host
         internal static readonly AcpRegistry Registry = new AcpRegistry(Path.Combine(ModPaths.RuntimeDataDirectory, "acp"));
         internal static readonly ModelCatalog Catalog = new ModelCatalog(Path.Combine(ModPaths.RuntimeDataDirectory, "models-dev-v2.json"));
 
-        /// <param name="city">Loaded city name; null for the settings check.</param>
-        internal static IAgentSession Open(string city, MayorSelection selection = null, string cityMapDirectory = null)
+        internal static string Key(MayorSelection selection)
+        {
+            if (selection.Source == External) return "acp:" + selection.ExternalAgent;
+            bool vision = Setting.StaticVisionTools && (selection.Model?.Images ?? true);
+            var tools = new Cs2AgentTools().List(vision);
+            string[] shape = new[] { selection.Connection.ProviderId, selection.Connection.Model,
+                selection.Model?.Route.Endpoint, selection.Model?.Route.Protocol.ToString(),
+                selection.Connection.WindowTokens.ToString(), selection.Model?.WindowTokens.ToString(), selection.Model?.OutputTokens.ToString(), AgentSystemPrompt.Text }
+                .Concat(tools.Select(tool => tool.Name + "\n" + tool.Description + "\n" + tool.ParametersJson)).ToArray();
+            using (var hash = SHA256.Create())
+                return BuiltIn + ":" + Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\0", shape))));
+        }
+
+        internal static MayorSelection Resolve(string key)
+        {
+            MayorSelection selected = Setting.AppliedMayor;
+            if (key == null || key == Key(selected)) return selected;
+            if (key.StartsWith("acp:", StringComparison.Ordinal))
+                return new MayorSelection(External, key.Substring(4), selected.Connection, Catalog.Current);
+            var builtIn = new MayorSelection(BuiltIn, selected.ExternalAgent, selected.Connection, Catalog.Current);
+            return key == Key(builtIn) ? builtIn : null;
+        }
+
+        internal static MayorSelection[] Choices()
+        {
+            MayorSelection selected = Setting.AppliedMayor;
+            string other = selected.Source == BuiltIn ? External : BuiltIn;
+            return new[] { selected, new MayorSelection(other, selected.ExternalAgent, selected.Connection, Catalog.Current) };
+        }
+
+        internal static IAgentSession Open(string city, MayorSelection selection = null, string cityMapDirectory = null,
+            ConversationRun conversation = null)
         {
             selection = selection ?? Setting.AppliedMayor;
             var tools = new Cs2AgentTools();
@@ -60,16 +93,16 @@ namespace airimayor.Host
                     mcp,
                     cityMapDirectory ?? ModPaths.CityWorkspaceDirectory,
                     Record(selection, city),
-                    message => Mod.log.Warn(message));
+                    message => Mod.log.Warn(message), conversation);
             }
             ResolvedModelConnection model = selection.Model;
             return new ClientSession(id =>
             {
                 if (selection.ConnectionError != null) throw new InvalidOperationException(selection.ConnectionError);
-                return ModelProviders.CreateChatClient(model, id);
+                return ModelProviders.CreateChatClient(model, id, localHistory: conversation != null);
             }, tools, AgentSystemPrompt.Text,
                 model?.WindowTokens ?? 128_000, model?.OutputTokens ?? 16_384, Setting.StaticVisionTools && (model?.Images ?? true),
-                Record(selection, city), message => Mod.log.Warn(message), cityMapDirectory);
+                Record(selection, city), message => Mod.log.Warn(message), cityMapDirectory, conversation);
         }
 
         private static SessionRecordOptions Record(MayorSelection selection, string city)

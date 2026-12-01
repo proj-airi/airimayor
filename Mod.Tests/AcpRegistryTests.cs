@@ -251,6 +251,142 @@ namespace airimayor.Tests
             Assert.Null(turns[1]["user"]);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Saved_acp_conversations_keep_their_session_title_and_exact_fork_cursor(bool resumeSupported)
+        {
+            const string mayor = "acp:sample";
+            string requests = Path.Combine(m_Root, "session-requests.jsonl");
+            m_Handler.Archive = Zip(
+                ("mayor.cmd", "@echo off\r\nnode \"%~dp0agent.js\"\r\n"),
+                ("agent.js", """
+                const fs = require('fs');
+                const log = process.env.CITY_REQUESTS;
+                const send = message => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...message}) + '\n');
+                const update = (sessionId, update) => send({method:'session/update', params:{sessionId, update}});
+                require('readline').createInterface({input:process.stdin}).on('line', line => {
+                  const {id, method, params} = JSON.parse(line);
+                  fs.appendFileSync(log, line + '\n');
+                  let result;
+                  if (method === 'initialize') {
+                    const sessionCapabilities = {title:{}, fork:{}};
+                    if (process.env.CITY_RESUME) sessionCapabilities.resume = {};
+                    result = {protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities},authMethods:[]};
+                  }
+                  if (method === 'session/new') result = {sessionId:'root'};
+                  if (method === 'session/resume' || method === 'session/load') {
+                    update(params.sessionId, {sessionUpdate:'session_info_update',title:'Replayed title'});
+                    if (method === 'session/load')
+                      update(params.sessionId, {sessionUpdate:'agent_message_chunk', messageId:'replay', content:{type:'text',text:'Replayed transcript'}});
+                    result = {};
+                  }
+                  if (method === 'session/set_title') result = {title:params.title + ' ✓'};
+                  if (method === 'session/fork') result = {sessionId:'branch'};
+                  if (method === 'session/prompt') {
+                    const text = params.prompt.at(-1).text;
+                    if (text === 'Add a plaza') update(params.sessionId, {
+                      sessionUpdate:'cursor_update', cursorId:'saved-cursor',
+                      anchor:{type:'agent_message',position:'after',messageId:'first'}, capabilities:{fork:{}}
+                    });
+                    if (text === 'Inspect the station') {
+                      send({id:'permission', method:'session/request_permission', params:{
+                        sessionId:params.sessionId, toolCall:{toolCallId:'permit'},
+                        options:[{optionId:'allow',name:'Allow once',kind:'allow_once'}]
+                      }});
+                      update(params.sessionId, {sessionUpdate:'session_info_update',title:'Station plan'});
+                    }
+                    if (text === 'Expand the square')
+                      update(params.sessionId, {sessionUpdate:'session_info_update',title:'Mayoral update'});
+                    update(params.sessionId, {
+                      sessionUpdate:'agent_message_chunk', messageId:text === 'Inspect the station' ? 'first' : text,
+                      content:{type:'text',text:'Done. ' + text}
+                    });
+                    result = {stopReason:'end_turn'};
+                  }
+                  if (result) send({id,result});
+                });
+                """));
+            JsonObject binary = Binary("mayor.cmd");
+            binary["env"] = new JsonObject { ["CITY_REQUESTS"] = requests, ["CITY_RESUME"] = resumeSupported ? "1" : "" };
+            m_Handler.Index = Index(Agent("sample", new JsonObject { ["binary"] = new JsonObject { ["windows-x86_64"] = binary } }));
+            await m_Registry.RefreshAsync();
+
+            Guid city = Guid.NewGuid();
+            var store = new ConversationStore(m_Root, city);
+            CityConversation chat = store.Create(mayor);
+            ConversationRun initial = Open(store, chat.Id);
+            string saved;
+            using (var session = Start(initial))
+            {
+                Assert.Equal("Done. Inspect the station", await Send(session, "Inspect the station"));
+                saved = initial.Head;
+                Assert.Equal("Station plan", store.Find(chat.Id).Title);
+                store.Rename(chat.Id, "South station");
+                await session.SyncTitleAsync();
+                Assert.Equal("South station ✓", store.Find(chat.Id).Title);
+                await Send(session, "Add a plaza");
+                Assert.True(store.CanFork(chat.Id, saved));
+                await session.CloseAsync();
+            }
+
+            store = new ConversationStore(m_Root, city);
+            var builtIn = store.Open(chat.Id, "built-in:test", () => { }, message => Assert.Fail(message));
+            builtIn.View.Apply(new SessionUpdate { Kind = "user", Text = "Keep the library" });
+            builtIn.View.Apply(new SessionUpdate { Kind = "delta", Text = "The library will stay." });
+            builtIn.Commit(new JsonObject());
+            builtIn.Close();
+
+            ConversationRun reopened = Open(store, chat.Id);
+            using (var session = Start(reopened))
+            {
+                await Send(session, "Expand the square");
+                Assert.Equal("Mayoral update", store.Find(chat.Id).Title);
+                Assert.DoesNotContain("Replayed transcript", session.ChatStateJson());
+                await session.CloseAsync();
+            }
+
+            CityConversation fork = Assert.IsType<CityConversation>(store.Fork(chat.Id, saved));
+            using (var session = Start(Open(store, fork.Id)))
+            {
+                Assert.DoesNotContain("Add a plaza", session.ChatStateJson());
+                await Send(session, "Grow a park");
+                await session.CloseAsync();
+            }
+
+            JsonNode[] wire = File.ReadLines(requests).Select(line => JsonNode.Parse(line)).ToArray();
+            Assert.Single(wire, item => (string)item["method"] == "session/new");
+            JsonNode permission = Assert.Single(wire, item => item["id"] is JsonValue id &&
+                id.TryGetValue<string>(out string name) && name == "permission");
+            Assert.Equal("allow", (string)permission["result"]["outcome"]["optionId"]);
+            JsonNode attach = Assert.Single(wire, item => (string)item["method"] == (resumeSupported ? "session/resume" : "session/load"))["params"];
+            Assert.Equal("root", (string)attach["sessionId"]);
+            Assert.Equal(m_Root, (string)attach["cwd"]);
+            JsonNode handoff = Assert.Single(wire, item => (string)item["method"] == "session/prompt" &&
+                (string)item["params"]["prompt"].AsArray().Last()["text"] == "Expand the square")["params"]["prompt"];
+            Assert.Equal(2, handoff.AsArray().Count);
+            Assert.Contains("The library will stay.", (string)handoff[0]["text"]);
+            Assert.DoesNotContain("Inspect the station", (string)handoff[0]["text"]);
+            JsonNode branch = Assert.Single(wire, item => (string)item["method"] == "session/fork")["params"];
+            Assert.Equal("root", (string)branch["sessionId"]);
+            Assert.Equal("saved-cursor", (string)branch["cursorId"]);
+            Assert.Equal("branch", store.Find(fork.Id).Mayors[mayor].AcpSession);
+
+            ConversationRun Open(ConversationStore conversations, string id) =>
+                conversations.Open(id, mayor, () => { }, message => Assert.Fail(message));
+
+            AcpSession Start(ConversationRun run) => new AcpSession(new EmptyTools(), "City work.", () => false,
+                m_Registry, "sample", typeof(AcpRegistryTests).Assembly.Location, m_Root,
+                new SessionRecordOptions { Root = m_Root }, null, run);
+
+            async Task<string> Send(AcpSession session, string text)
+            {
+                SessionTurnResult turn = await SessionTurn.RunAsync(session, text).WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.False(turn.Failed, turn.Error);
+                return turn.Reply;
+            }
+        }
+
         private JsonObject Binary(string command) => new JsonObject
         {
             ["archive"] = "https://download.test/mayor.zip",

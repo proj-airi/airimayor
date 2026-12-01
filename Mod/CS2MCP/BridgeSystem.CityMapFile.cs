@@ -25,7 +25,7 @@ namespace CS2MCP
         private void ResetCityMapFile(GameMode mode)
         {
             m_CityMapFile = mode == GameMode.Game
-                ? new CityMapFile(Path.Combine(ModPaths.CityWorkspaceDirectory, CityLoadId.ToString("N")))
+                ? new CityMapFile(Path.Combine(ModPaths.CityWorkspaceDirectory, World.GetOrCreateSystemManaged<ConversationSaveSystem>().City.ToString("N")))
                 : null;
             m_CityFileRequest = null;
             m_PendingCityFile = null;
@@ -42,6 +42,7 @@ namespace CS2MCP
             {
                 if (!m_CityMapFile.Ready)
                 {
+                    if (!AgentSessionHost.Closed.IsCompleted) return;
                     DateTime now = DateTime.UtcNow;
                     if (now < m_NextCityFileOpen) return;
                     m_NextCityFileOpen = now.AddSeconds(5);

@@ -12,7 +12,7 @@ Vocabulary: [`CONTEXT.md`](../CONTEXT.md). Current open work: [`open-work.md`](.
 | [0004-linear-networks.md](./adr/0004-linear-networks.md) | Former individual network connection contract, superseded by [0058](./adr/0058-local-osm-city-geometry.md) |
 | [0005-player-permissions.md](./adr/0005-player-permissions.md) | Settings, not flags (grouping superseded by [0042](./adr/0042-player-permission-groups.md)) |
 | [0006-budgeted-local-map.md](./adr/0006-budgeted-local-map.md) | Historical map design, superseded by [0059](./adr/0059-coordinate-addressed-osm-editing.md) |
-| [0007-session-lifecycle.md](./adr/0007-session-lifecycle.md) | Session follows the loaded city; data under `ModsData` |
+| [0007-session-lifecycle.md](./adr/0007-session-lifecycle.md) | Original transient session lifetime, superseded by [0064](./adr/0064-city-conversations.md) |
 | [0008-context-budget-auto-custom.md](./adr/0008-context-budget-auto-custom.md) | Superseded; player-set window and native Harness compaction ([0048](./adr/0048-native-maf-harness.md)) |
 | [0009-typed-network-graph.md](./adr/0009-typed-network-graph.md) | One typed network behind list, demolish, and topology QA |
 | [0010-native-transit-lines.md](./adr/0010-native-transit-lines.md) | Transit lines connect existing stops through the route tool |
@@ -69,6 +69,7 @@ Vocabulary: [`CONTEXT.md`](../CONTEXT.md). Current open work: [`open-work.md`](.
 | [0061-read-only-city-map.md](./adr/0061-read-only-city-map.md) | Draw a city map with SkiaSharp from a city map snapshot |
 | [0062-osm-terrain-grading.md](./adr/0062-osm-terrain-grading.md) | Level terrain with a revision-checked local OSM edit |
 | [0063-single-city-osm.md](./adr/0063-single-city-osm.md) | Search and edit one ordinary city file, with native application on save |
+| [0064-city-conversations.md](./adr/0064-city-conversations.md) | Resume city conversations from saves and across mayor switches |
 
 ## Guide
 

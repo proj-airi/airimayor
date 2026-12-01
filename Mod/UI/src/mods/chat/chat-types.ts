@@ -22,10 +22,24 @@ export interface PlanEntry {
   status: PlanStatus;
 }
 
+export interface ConversationState {
+  id?: string;
+  title?: string;
+  mayor: string;
+  mayors: string[];
+  save?: string;
+  ready: boolean;
+  decision: boolean;
+  canFork: boolean;
+  chats: { id: string; title?: string; mayor: string }[];
+}
+
 export interface AgentSnapshot {
   status: string;
   busy: boolean;
   pendingInputs: number;
+  conversation?: ConversationState;
+  notice?: string;
   session: string;
   plan?: unknown;
   messages: StateMessage[];
@@ -43,6 +57,7 @@ export type WireEventKind =
 
 export interface AgentWireEvent {
   kind: WireEventKind;
+  session?: string;
   text: string;
   tool?: string;
   status?: string;

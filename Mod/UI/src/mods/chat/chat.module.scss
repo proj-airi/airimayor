@@ -138,6 +138,108 @@ $cardInsetInline: 8rem;
   }
 }
 
+.conversationControls,
+.conversationNotice {
+  flex: 0 0 auto;
+  padding: 6rem ($panelInset + $scrollGutter) 6rem $panelInset;
+  background-color: rgba(10, 13, 18, 0.94);
+  color: #cfd6e4;
+  font-size: 12rem;
+}
+
+.conversationControls {
+  button,
+  input {
+    padding: 4rem 7rem;
+    border: 1rem solid rgba(126, 166, 224, 0.3);
+    border-radius: 4rem;
+    color: #f2f5fa;
+    background-color: rgba(126, 166, 224, 0.12);
+    font-size: 12rem;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:hover,
+  button:focus,
+  button[aria-current="true"],
+  button[aria-expanded="true"],
+  input:focus {
+    background-color: rgba(126, 166, 224, 0.28);
+    border-color: #7ea6e0;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+  }
+}
+
+.conversationActions,
+.conversationRow,
+.conversationRow form {
+  display: flex;
+  align-items: stretch;
+  gap: 5rem;
+}
+
+.conversationActions {
+  flex-wrap: wrap;
+}
+
+.conversationList {
+  display: flex;
+  flex-direction: column;
+  gap: 4rem;
+  max-height: 170rem;
+  margin-top: 6rem;
+  padding-right: 4rem;
+  overflow-y: auto;
+}
+
+.conversationName,
+.conversationRow form,
+.conversationRow input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conversationName {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: hidden;
+
+  span,
+  small {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    color: #9eb5d7;
+    font-size: 10rem;
+  }
+}
+
+.conversationDecision {
+  display: flex;
+  flex-direction: column;
+  gap: 5rem;
+  margin-top: 7rem;
+  padding: 7rem;
+  color: #f5d7a3;
+  background-color: rgba(224, 166, 60, 0.12);
+  border-radius: 4rem;
+}
+
+.conversationNotice {
+  color: #f5d7a3;
+}
+
 .statusBar {
   display: flex;
   align-items: center;

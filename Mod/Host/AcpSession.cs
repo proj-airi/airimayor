@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using Newtonsoft.Json;
@@ -11,7 +12,6 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using airimayor.Agent;
-using dotacp.client;
 using dotacp.protocol;
 using AcpUpdate = dotacp.protocol.SessionUpdate;
 using ChatUpdate = airimayor.Agent.SessionUpdate;
@@ -22,7 +22,7 @@ namespace airimayor.Host
     /// Chat session that speaks ACP to a child agent and hands city tools
     /// to it as a stdio MCP server.
     /// </summary>
-    internal sealed class AcpSession : IAgentSession, IAcpClient
+    internal sealed class AcpSession : IAgentSession
     {
         private readonly Channel<Input> m_Pending = Channel.CreateUnbounded<Input>();
         private readonly Channel<Input> m_Reports = Channel.CreateUnbounded<Input>();
@@ -45,7 +45,15 @@ namespace airimayor.Host
         private readonly ToolPreviewLatch m_Previews;
         private ToolBridge m_Bridge;
         private Process m_Process;
-        private Connection m_Connection;
+        private AcpConnection m_Connection;
+        private readonly ConversationRun m_Conversation;
+        private readonly SemaphoreSlim m_TitleSync = new SemaphoreSlim(1, 1);
+        private readonly Task m_ProcessLoop;
+        private bool m_Replaying;
+        private bool m_CanRename;
+        private bool m_Attached;
+        private string m_LastAnchor;
+        private bool m_TransferSent;
         private SessionId m_AcpSessionId;
         private CancellationTokenSource m_Turn;
         private int m_TurnMessageStart;
@@ -64,8 +72,10 @@ namespace airimayor.Host
             string mcpExecutable,
             string workingDirectory,
             SessionRecordOptions record,
-            Action<string> warn)
+            Action<string> warn,
+            ConversationRun conversation = null)
         {
+            m_Conversation = conversation;
             m_Vision = visionAvailable ?? (() => false);
             m_SessionId = Guid.NewGuid().ToString("N").Substring(0, 8);
             m_Record = new SessionRecord(m_SessionId, record, warn);
@@ -74,7 +84,8 @@ namespace airimayor.Host
             m_Record.DeclareGap("the external mayor's turns report a stop reason but no token usage");
             m_Record.DeclareGap("an external tool row id differs from its city tool call id; pair them by tool name and arguments");
             m_Previews = new ToolPreviewLatch(OnPreviewMatched);
-            _ = Task.Run(() => RunAsync(tools, instructions, registry, agentId, mcpExecutable, workingDirectory));
+            if (m_Conversation != null) m_Conversation.View.SessionId = m_SessionId;
+            m_ProcessLoop = Task.Run(() => RunAsync(tools, instructions, registry, agentId, mcpExecutable, workingDirectory));
         }
 
         public event Action<ChatUpdate> Updated;
@@ -112,12 +123,9 @@ namespace airimayor.Host
                 });
             }
             m_Record.Record("input.queued", input.Data());
-            m_Pending.Writer.TryWrite(input);
-            if (Status == AgentStatus.Thinking || Status == AgentStatus.Working)
-            {
-                CancelTurn();
-            }
             Emit(new ChatUpdate { Kind = "user", Text = shown, Places = placesJson });
+            if (m_Turn != null) CancelTurn();
+            m_Pending.Writer.TryWrite(input);
         }
 
         public void CityFileReceipt(string receiptId, string status, string text)
@@ -160,6 +168,7 @@ namespace airimayor.Host
 
         public string ChatStateJson()
         {
+            if (m_Conversation != null) return m_Conversation.View.Json(m_Pending.Reader.Count);
             lock (m_Lock)
             {
                 var messages = new JsonArray();
@@ -207,6 +216,7 @@ namespace airimayor.Host
                     return;
                 m_Disposed = true;
             }
+            m_Conversation?.Close();
             m_Record.Record("session.closing", new JsonObject { ["reason"] = "disposed" });
             m_Conversations?.CancelAll();
             m_Life.Cancel();
@@ -247,7 +257,13 @@ namespace airimayor.Host
             if (m_Process != null) _ = ReleaseProcessAsync(m_Process);
             m_Bridge?.Dispose();
             m_Record.Dispose();
-            m_Life.Dispose();
+            _ = m_ProcessLoop.ContinueWith(_ => m_Life.Dispose(), TaskScheduler.Default);
+        }
+
+        internal async Task CloseAsync()
+        {
+            Dispose();
+            await m_ProcessLoop.ConfigureAwait(false);
         }
 
         private async Task ReleaseProcessAsync(Process process)
@@ -256,7 +272,7 @@ namespace airimayor.Host
             process.Dispose();
         }
 
-        public void OnDisconnected(Connection connection)
+        private void OnDisconnected()
         {
             if (m_Disposed)
             {
@@ -265,16 +281,6 @@ namespace airimayor.Host
             Status = AgentStatus.Error;
             m_Record.Error("acp", "The external agent disconnected.");
             Emit(new ChatUpdate { Kind = "error", Text = "The external agent disconnected." });
-        }
-
-        public Task<ReadTextFileResponse> ReadTextFileAsync(ReadTextFileRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not read files.");
-        }
-
-        public Task<WriteTextFileResponse> WriteTextFileAsync(WriteTextFileRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not write files.");
         }
 
         public Task<RequestPermissionResponse> RequestPermissionAsync(RequestPermissionRequest request, CancellationToken cancellationToken = default)
@@ -326,41 +332,6 @@ namespace airimayor.Host
             return Task.CompletedTask;
         }
 
-        public Task<CreateTerminalResponse> CreateTerminalAsync(CreateTerminalRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not open a terminal.");
-        }
-
-        public Task<KillTerminalResponse> KillTerminalAsync(KillTerminalRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not open a terminal.");
-        }
-
-        public Task<TerminalOutputResponse> TerminalOutputAsync(TerminalOutputRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not open a terminal.");
-        }
-
-        public Task<ReleaseTerminalResponse> ReleaseTerminalAsync(ReleaseTerminalRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not open a terminal.");
-        }
-
-        public Task<WaitForTerminalExitResponse> WaitForTerminalExitAsync(WaitForTerminalExitRequest request, CancellationToken cancellationToken = default)
-        {
-            throw new InvalidOperationException("This client does not open a terminal.");
-        }
-
-        public Task<object> ExtMethodAsync(string method, object request, CancellationToken cancellationToken = default)
-        {
-            throw new NotSupportedException(method);
-        }
-
-        public Task ExtNotificationAsync(string method, object notification, CancellationToken cancellationToken = default)
-        {
-            return Task.CompletedTask;
-        }
-
         private async Task RunAsync(
             IAgentTools tools,
             string instructions,
@@ -379,6 +350,9 @@ namespace airimayor.Host
                 }
                 m_McpExecutable = mcpExecutable;
                 m_WorkingDirectory = workingDirectory;
+                if (m_Conversation != null && m_Conversation.Backend.AcpSession == null &&
+                    !await m_Pending.Reader.WaitToReadAsync(m_Life.Token).ConfigureAwait(false))
+                    return;
                 ProcessStartInfo start = await registry.PrepareAsync(agentId, workingDirectory, m_Life.Token).ConfigureAwait(false);
                 lock (m_Lock)
                 {
@@ -388,26 +362,24 @@ namespace airimayor.Host
                     m_Bridge = ToolBridge.Start(tools, m_Vision, instructions, m_Conversations, m_Previews, m_Record);
                     m_Command = start.FileName;
                     m_Process = StartAgent(start);
-                    m_Connection = Connection.RunClient(this, m_Process.StandardInput.BaseStream, m_Process.StandardOutput.BaseStream);
+                    m_Connection = new AcpConnection(m_Process.StandardInput.BaseStream, m_Process.StandardOutput.BaseStream,
+                        Receive, RequestPermissionAsync, OnDisconnected);
                 }
-                if (m_Connection == null)
+                JObject initialized = await m_Connection.RequestAsync<JObject>("initialize", new
                 {
-                    Fail("Could not connect to the external agent.");
-                    return;
-                }
-                await m_Connection.InitializeAsync(new InitializeRequest
-                {
-                    ProtocolVersion = ProtocolMeta.Version,
-                    ClientCapabilities = new ClientCapabilities(),
-                    ClientInfo = new Implementation { Name = "AIRI Mayor", Version = "0" },
+                    protocolVersion = ProtocolMeta.Version,
+                    clientCapabilities = new { session = new { cursors = new JObject() } },
+                    clientInfo = new { name = "AIRI Mayor", version = "0" },
                 }, m_Life.Token).ConfigureAwait(false);
-                NewSessionResponse created = await m_Connection.NewSessionAsync(new NewSessionRequest
-                {
-                    Cwd = workingDirectory,
-                    McpServers = CityServers(true),
-                }, m_Life.Token).ConfigureAwait(false);
-                m_AcpSessionId = created.SessionId;
-                m_Record.Describe("externalAgentSession", JsonValue.Create(created.SessionId.ToString()));
+                JObject capabilities = initialized["agentCapabilities"] as JObject ?? new JObject();
+                JObject sessionCapabilities = capabilities["sessionCapabilities"] as JObject ?? new JObject();
+                m_CanRename = sessionCapabilities["title"] is JObject;
+                await AttachAsync(workingDirectory, capabilities, sessionCapabilities).ConfigureAwait(false);
+                m_Attached = true;
+                if (m_Conversation?.Backend.PendingTransfer != null)
+                    m_Conversation.Warn("The mayor may not have received the last conversation handoff.");
+                m_Record.Describe("externalAgentSession", JsonValue.Create(m_AcpSessionId.ToString()));
+                await SyncTitleAsync().ConfigureAwait(false);
                 await PumpAsync().ConfigureAwait(false);
             }
             catch (Exception e)
@@ -418,6 +390,133 @@ namespace airimayor.Host
                     Fail(FailureText(e));
                 }
             }
+        }
+
+        private async Task AttachAsync(string directory, JObject capabilities, JObject sessions)
+        {
+            ConversationMayor backend = m_Conversation?.Backend;
+            if (backend?.ForkCursor != null)
+            {
+                if (!(sessions["fork"] is JObject))
+                    throw new InvalidOperationException("This mayor cannot branch from the saved conversation.");
+                JObject fork = await m_Connection.RequestAsync<JObject>("session/fork", new
+                {
+                    sessionId = backend.AcpSession, cwd = directory, mcpServers = CityServers(true), cursorId = backend.ForkCursor
+                }, m_Life.Token).ConfigureAwait(false);
+                m_AcpSessionId = (string)fork["sessionId"];
+                m_Conversation.AttachAcp(m_AcpSessionId.ToString());
+                return;
+            }
+            if (backend?.AcpSession != null)
+            {
+                m_AcpSessionId = backend.AcpSession;
+                var attach = new { sessionId = backend.AcpSession, cwd = directory, mcpServers = CityServers(true) };
+                if (sessions["resume"] is JObject)
+                    await m_Connection.RequestAsync<JObject>("session/resume", attach, m_Life.Token).ConfigureAwait(false);
+                else if ((bool?)capabilities["loadSession"] == true)
+                {
+                    m_Replaying = true;
+                    try { await m_Connection.RequestAsync<JObject>("session/load", attach, m_Life.Token).ConfigureAwait(false); }
+                    finally { m_Replaying = false; }
+                }
+                else throw new InvalidOperationException("This mayor cannot reopen the conversation.");
+                return;
+            }
+
+            NewSessionResponse created = await m_Connection.NewSessionAsync(new NewSessionRequest
+            {
+                Cwd = directory,
+                McpServers = CityServers(true),
+            }, m_Life.Token).ConfigureAwait(false);
+            m_AcpSessionId = created.SessionId;
+            m_Conversation?.AttachAcp(created.SessionId.ToString());
+        }
+
+        private void Receive(JObject notification)
+        {
+            if (m_Disposed || !(notification["update"] is JObject update)) return;
+            string session = (string)notification["sessionId"];
+            bool root = !string.IsNullOrEmpty(session) && session == m_AcpSessionId.ToString();
+            if (!root)
+            {
+                lock (m_Lock)
+                    if (string.IsNullOrEmpty(session) || !m_OwnedSessions.Contains(session))
+                        return;
+            }
+            string kind = (string)update["sessionUpdate"];
+            if (m_Conversation != null && root)
+            {
+                if (kind == "session_info_update")
+                {
+                    if (update.TryGetValue("title", out JToken title) &&
+                        (title.Type == JTokenType.String || title.Type == JTokenType.Null))
+                        m_Conversation.Title((string)title, m_Replaying || !m_Attached);
+                    return;
+                }
+                if (kind == "cursor_update")
+                {
+                    if (update.TryGetValue("capabilities", out var capabilities) && (string)update["cursorId"] is string cursor)
+                    {
+                        JObject anchor = update["anchor"] as JObject;
+                        string position = (string)anchor?["position"] == "after"
+                            ? Anchor((string)anchor["type"], (string)(anchor["messageId"] ?? anchor["toolCallId"] ?? anchor["compactionId"]))
+                            : null;
+                        m_Conversation.Cursor(cursor, position, capabilities.Type == JTokenType.Object && capabilities["fork"] is JObject);
+                    }
+                    return;
+                }
+                if (m_Replaying) return;
+                string entity = kind == "tool_call" || kind == "tool_call_update" ? "tool_call"
+                    : kind == "agent_thought_chunk" ? "agent_thought" : kind == "agent_message_chunk" ? "agent_message" : null;
+                string id = (string)(update["messageId"] ?? update["toolCallId"]);
+                if (entity != null && id != null) m_LastAnchor = Anchor(entity, id);
+            }
+            SessionNotification typed;
+            try { typed = notification.ToObject<SessionNotification>(); }
+            catch (JsonSerializationException) { return; }
+            if (typed?.Update != null) _ = SessionUpdateAsync(typed);
+        }
+
+        private static string Anchor(string kind, string id) => id == null ? null : kind + ":" + id;
+
+        internal async Task SyncTitleAsync(bool reportUnavailable = false)
+        {
+            if (m_Conversation == null || !m_Attached || m_Disposed) return;
+            if (!m_CanRename)
+            {
+                if (reportUnavailable) m_Conversation.Warn("This mayor does not support changing its conversation title. Your title was saved in the city.");
+                return;
+            }
+            await m_TitleSync.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (m_Disposed) return;
+                var pending = m_Conversation.PendingTitle();
+                if (pending.Text == null) return;
+                JObject renamed = await m_Connection.RequestAsync<JObject>("session/set_title", new
+                {
+                    sessionId = m_AcpSessionId.ToString(), title = pending.Text
+                }, m_Life.Token).ConfigureAwait(false);
+                m_Conversation.ConfirmTitle(pending.Revision, (string)renamed["title"]);
+            }
+            catch (Exception error)
+            {
+                if (!m_Disposed)
+                {
+                    m_Record.Error("acp.title", error.Message);
+                    m_Conversation.Warn("The mayor could not receive the new title. Your title was saved in the city.");
+                }
+            }
+            finally { m_TitleSync.Release(); }
+        }
+
+        private ContentBlock[] PromptContent(string input)
+        {
+            string history = m_TransferSent ? null : ConversationTransfer.Text(m_Conversation?.Transfer);
+            if (history == null) return new ContentBlock[] { new TextContent { Text = input } };
+            m_Conversation.BeginTransfer();
+            m_TransferSent = true;
+            return new ContentBlock[] { new TextContent { Text = history }, new TextContent { Text = input } };
         }
 
         private Process StartAgent(ProcessStartInfo start)
@@ -472,7 +571,7 @@ namespace airimayor.Host
                     response = await m_Connection.PromptAsync(new PromptRequest
                     {
                         SessionId = m_AcpSessionId,
-                        Prompt = new ContentBlock[] { new TextContent { Text = input.Text } },
+                        Prompt = input.Origin == "player" ? PromptContent(input.Text) : new ContentBlock[] { new TextContent { Text = input.Text } },
                     }, m_Turn.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -488,6 +587,7 @@ namespace airimayor.Host
                 }
                 bool cancelled = response.StopReason == StopReason.Cancelled || m_Turn.IsCancellationRequested;
                 FinishTurn(cancelled ? "cancelled" : StopReasonText(response.StopReason), turnTimer);
+                if (!cancelled) m_Conversation?.Commit(null, m_LastAnchor);
                 m_Turn.Dispose();
                 m_Turn = null;
                 Status = cancelled ? AgentStatus.Interrupted : AgentStatus.Idle;
@@ -850,7 +950,7 @@ namespace airimayor.Host
             catch (ObjectDisposedException)
             {
             }
-            if (m_Connection != null)
+            if (m_Connection != null && !string.IsNullOrEmpty(m_AcpSessionId.ToString()))
             {
                 _ = m_Connection.CancelAsync(new CancelNotification { SessionId = m_AcpSessionId });
             }
@@ -1018,6 +1118,7 @@ namespace airimayor.Host
 
         private void Emit(ChatUpdate update)
         {
+            m_Conversation?.View.Apply(update);
             Updated?.Invoke(update);
         }
 

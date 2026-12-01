@@ -90,7 +90,7 @@ namespace airimayor.Agent
         }
 
         public static IChatClient CreateChatClient(ResolvedModelConnection resolved, string conversationId,
-            HttpMessageHandler transport = null)
+            HttpMessageHandler transport = null, bool localHistory = false)
         {
             ProviderConnection connection = resolved.Settings;
             ModelRoute route = resolved.Route;
@@ -133,6 +133,13 @@ namespace airimayor.Agent
                     : openai.GetChatClient(connection.Model).AsIChatClient();
                 if (route.Protocol == ModelProtocol.ChatCompletions)
                     client = new ChatCompletionsClient(client, route.ReasoningField ?? "reasoning_content");
+                else if (localHistory)
+                    client = client.AsBuilder().ConfigureOptions(options => options.RawRepresentationFactory = _ =>
+                        new OpenAI.Responses.CreateResponseOptions
+                        {
+                            StoredOutputEnabled = false,
+                            IncludedProperties = { OpenAI.Responses.IncludedResponseProperty.ReasoningEncryptedContent },
+                        }).Build();
                 return new OwnedChatClient(client, http);
             }
             catch

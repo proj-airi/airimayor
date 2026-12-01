@@ -10,6 +10,10 @@ export const sendChatMessage = (text: string): void => {
   trigger(mod.id, "send", text);
 };
 
+export const conversationCommand = (action: string, id?: string, title?: string): void => {
+  trigger(mod.id, "conversation", JSON.stringify({ action, id, title }));
+};
+
 export const interruptTurn = (): void => {
   trigger(mod.id, "interrupt");
 };

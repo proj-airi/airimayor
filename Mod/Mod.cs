@@ -36,6 +36,7 @@ namespace airimayor
             m_Setting.LoadAgents();
 
             // UIUpdate keeps running while the simulation is paused.
+            updateSystem.UpdateAt<ConversationSaveSystem>(SystemUpdatePhase.Serialize);
             updateSystem.UpdateAt<ToolQueueSystem>(SystemUpdatePhase.UIUpdate);
             updateSystem.UpdateAt<CS2MCP.BridgeSystem>(SystemUpdatePhase.UIUpdate);
             updateSystem.UpdateAt<CS2MCP.BridgeToolSystem>(SystemUpdatePhase.ToolUpdate);
