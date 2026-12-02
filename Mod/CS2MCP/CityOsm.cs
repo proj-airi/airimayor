@@ -337,7 +337,10 @@ namespace CS2MCP
                     string curve = Tag(way, CurveTag);
                     bool authored = IsRoad(way) && curve != null &&
                         (baseline == null ? !way.Tags.ContainsKey(EndsTag) : curve != Tag(original, CurveTag));
-                    roads.Add(ReadRoad(positions, way, junctions, authored));
+                    bool moveEndpoints = original != null && Tag(way, EndsTag) == Tag(original, EndsTag) &&
+                        way.NodeIds.SequenceEqual(original.NodeIds) &&
+                        !way.NodeIds.Skip(1).Take(way.NodeIds.Count - 2).Any(junctions.Contains);
+                    roads.Add(ReadRoad(positions, way, junctions, authored, moveEndpoints));
                 }
                 else if (BuildingKind(way) is string kind
                     && way.NodeIds.Count >= 4 && way.NodeIds[0] == way.NodeIds[way.NodeIds.Count - 1])
@@ -375,7 +378,7 @@ namespace CS2MCP
         }
 
         private static CityOsmRoad ReadRoad(IReadOnlyDictionary<long, float3> positions, OsmWay way, HashSet<long> junctions,
-            bool authored)
+            bool authored, bool moveEndpoints)
         {
             var road = new CityOsmRoad
             {
@@ -398,7 +401,7 @@ namespace CS2MCP
             }
             else
             {
-                hasCurve = MatchesNativeCurve(way, points, out native);
+                hasCurve = MatchesNativeCurve(way, points, moveEndpoints, out native);
             }
             int start = 0;
             int last = points.Length - 1;
@@ -450,7 +453,7 @@ namespace CS2MCP
             return new RoadPath(Vector(data, 0), Vector(data, 3), Vector(data, 6), Vector(data, 9));
         }
 
-        private static bool MatchesNativeCurve(OsmWay way, float3[] points, out RoadPath curve)
+        private static bool MatchesNativeCurve(OsmWay way, float3[] points, bool moveEndpoints, out RoadPath curve)
         {
             curve = default;
             if (!way.Tags.TryGetValue(CurveTag, out string raw) || !way.Tags.TryGetValue(EndsTag, out string ends))
@@ -464,15 +467,22 @@ namespace CS2MCP
                 return false;
             }
             float[] junctions = Unpack(ends, 6, EndsTag);
-            for (int i = 0; i <= last; i++)
+            float3 originalStart = Vector(junctions, 0);
+            float3 originalEnd = Vector(junctions, 3);
+            for (int i = 1; i < last; i++)
             {
-                float3 expected = i == 0 ? Vector(junctions, 0)
-                    : i == last ? Vector(junctions, 3) : NetworkCourseMath.Point(curve, i / (float)last);
+                float3 expected = NetworkCourseMath.Point(curve, i / (float)last);
                 if (!(math.distance(points[i], expected) <= EditorPrecision))
                 {
                     return false;
                 }
             }
+            if (math.distance(points[0], originalStart) <= EditorPrecision && math.distance(points[last], originalEnd) <= EditorPrecision)
+                return true;
+            if (!moveEndpoints || !math.all(math.isfinite(points[0])) || !math.all(math.isfinite(points[last]))) return false;
+            float3 startDelta = points[0] - originalStart;
+            float3 endDelta = points[last] - originalEnd;
+            curve = new RoadPath(curve.A + startDelta, curve.B + startDelta, curve.C + endDelta, curve.D + endDelta);
             return true;
         }
 

@@ -175,6 +175,35 @@ namespace CS2MCP
             Assert.Equal("unknown", result.Tags["ele"]);
         }
 
+        [Fact]
+        public void Moving_a_shared_endpoint_in_the_city_file_preserves_the_native_curve()
+        {
+            var main = Arterial();
+            var end = main.End.Position + new float3(50, 0, 0);
+            var branch = new CityOsmRoadSource
+            {
+                Index = 30, Entity = "30:4", Prefab = "Small Road", Highway = "residential",
+                Grade = MapGrade.Ground, Start = main.End, End = Junction(31, end),
+                Curve = RoadPath.Straight(main.End.Position, end),
+            };
+            var native = CityOsm.Export(new[] { main, branch }, Array.Empty<CityOsmBuildingSource>());
+            var published = CityOsmProfile.Publish(native);
+            long joint = main.End.Index + 1;
+            var offset = new float3(3, 0, 4);
+            published.Put(CityOsm.ToNode(joint, main.End.Position + offset));
+            var compiled = CityOsmProfile.Compile(native, published);
+            var edited = CityOsm.Import(compiled, native);
+            var mainRoad = edited.Roads.Single(road => road.Entity == main.Entity);
+            var section = Assert.Single(mainRoad.Sections);
+            var revised = Assert.Single(section.Curves);
+            Assert.Equal(joint, section.EndNode);
+            Assert.Equal(joint, Assert.Single(edited.Roads.Single(road => road.Entity == branch.Entity).Sections).StartNode);
+            Assert.True(math.distance(main.Curve.A, revised.A) < 0.0001f);
+            Assert.True(math.distance(main.Curve.B, revised.B) < 0.0001f);
+            Assert.True(math.distance(main.Curve.C + offset, revised.C) < 0.0001f);
+            Assert.True(math.distance(main.Curve.D + offset, revised.D) < 0.0001f);
+        }
+
         private static CityOsmRoadSource Arterial()
         {
             var curve = new RoadPath(new float3(0, 12, 0), new float3(18, 28, 31),
