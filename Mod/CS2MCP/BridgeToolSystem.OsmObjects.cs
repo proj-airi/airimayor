@@ -50,9 +50,11 @@ namespace CS2MCP
                     RandomSeed.Next(),
                     Snap.None,
                     AgeMask.Mature,
-                    false,
-                    default(PlacementOverrides),
-                    default(JobHandle));
+                    randomizeAge: false,
+                    age: ToolUtils.GetAge(AgeMask.Mature),
+                    decorationMode: false,
+                    overrides: default,
+                    inputDeps: default);
                 handle.Complete();
             }
             finally
