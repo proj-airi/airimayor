@@ -150,11 +150,21 @@ test('request focus scopes interleaved replay and metrics, with an inspector tha
   await page.getByRole('tab', { name: 'City', exact: true }).click()
   await page.getByRole('tab', { name: 'Finances', exact: true }).click()
   await page.getByRole('img', { name: 'Monthly balance trend', exact: true }).waitFor()
+  const replayCursor = page.getByRole('slider', { name: 'Replay time', exact: true })
+  const evidenceEntryTime = Number(await replayCursor.getAttribute('min')) + 50
+  await replayCursor.evaluate((element, time) => {
+    element.value = String(time)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  }, evidenceEntryTime)
   await page.getByRole('button', { name: 'Open trend evidence', exact: true }).click()
   await inspector.waitFor()
   assert.equal(await scope.innerText(), 'Whole session')
   await page.getByRole('button', { name: 'Close selected call', exact: true }).click()
   await scope.filter({ hasText: 'Turn 2' }).waitFor()
+  await page.waitForFunction(
+    (time) => Number(document.querySelector('[aria-label="Replay time"]').value) === time,
+    evidenceEntryTime,
+  )
   await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
   await scope.click()
   await scopeMenu.getByRole('option', { name: 'Turn 1', exact: true }).click()

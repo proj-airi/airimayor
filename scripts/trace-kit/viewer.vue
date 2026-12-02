@@ -77,9 +77,7 @@ const replayPosition = computed(() =>
 )
 const rangeStart = computed(() => summary.value?.events[first.value]?.time ?? 0)
 const rangeEnd = computed(() => summary.value?.events[last.value]?.time ?? 0)
-const cityInspect = ref(false)
-const cityReturnPosition = ref<number>()
-const cityReturnTurn = ref('')
+const cityEvidenceOrigin = shallowRef<{ position: number; cursor: number; turn: string }>()
 const log = shallowRef<EventLogState>(),
   logLoading = ref(false)
 const folderInput = ref<HTMLInputElement>(),
@@ -247,32 +245,25 @@ async function seekRecord(index: number) {
 }
 
 async function inspectRecord(index: number) {
-  const cityOrigin = view.value === 'city'
-    ? {
-        position: cityInspect.value ? cityReturnPosition.value : frame.value?.position,
-        turn: cityInspect.value ? cityReturnTurn.value : activeTurn.value,
-      }
+  const origin = view.value === 'city' && frame.value
+    ? (cityEvidenceOrigin.value ?? { position: frame.value.position, cursor: cursorTime.value, turn: activeTurn.value })
     : undefined
   await seekRecord(index)
-  if (cityOrigin) {
-    cityReturnPosition.value = cityOrigin.position
-    cityReturnTurn.value = cityOrigin.turn
-    cityInspect.value = true
-  }
+  if (origin) cityEvidenceOrigin.value = origin
   inspecting.value = true
   tab.value = 'evidence'
 }
 
 async function closeCityEvidence() {
-  cityInspect.value = false
+  const origin = cityEvidenceOrigin.value
+  cityEvidenceOrigin.value = undefined
   inspecting.value = false
-  const position = cityReturnPosition.value
-  cityReturnPosition.value = undefined
-  if (activeTurn.value !== cityReturnTurn.value) {
-    activeTurn.value = cityReturnTurn.value
+  if (!origin) return
+  if (activeTurn.value !== origin.turn) {
+    activeTurn.value = origin.turn
     await changeTurn()
   }
-  if (position !== undefined) await seek(position)
+  await seek(origin.position, undefined, origin.cursor)
 }
 
 async function open(
@@ -332,8 +323,7 @@ async function open(
     tab.value = 'replay'
     view.value = 'timeline'
     inspecting.value = false
-    cityInspect.value = false
-    cityReturnPosition.value = undefined
+    cityEvidenceOrigin.value = undefined
     loading.value = false
     await nextTick()
     timeline.value?.fit()
@@ -420,7 +410,7 @@ async function changeTurn() {
   player?.pause()
   desiredSeek = undefined
   inspecting.value = false
-  cityInspect.value = false
+  cityEvidenceOrigin.value = undefined
   log.value = undefined
   requestSerial++
   const serial = ++scopeSerial
@@ -447,7 +437,7 @@ async function changeTurn() {
 }
 
 watch(view, (value) => {
-  if (value === 'city' && !cityInspect.value) inspecting.value = false
+  if (value === 'city' && !cityEvidenceOrigin.value) inspecting.value = false
 })
 watch([view, activeTurn], async ([value, turn]) => {
   if (value !== 'events' || log.value || !client.value) return
@@ -785,7 +775,7 @@ watch([view, activeTurn], async ([value, turn]) => {
                   class="viewer-icon-button"
                   aria-label="Close selected call"
                   title="Close selected call"
-                  @click="cityInspect ? closeCityEvidence() : (inspecting = false)"
+                  @click="cityEvidenceOrigin ? closeCityEvidence() : (inspecting = false)"
                 >
                   <span class="viewer-icon i-mingcute:close-line" aria-hidden="true" />
                 </button>
