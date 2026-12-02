@@ -23,7 +23,8 @@ namespace CS2MCP
         public float Transition { get; }
         public byte[] Pixels { get; }
 
-        public float4 BrushBounds => new float4(Center - Size * ValidatedRadiusRatio, Center + Size * ValidatedRadiusRatio);
+        public float Radius => Size * ValidatedRadiusRatio;
+        public float4 BrushBounds => new float4(Center - Radius, Center + Radius);
 
         public static float BrushSize(float4 bounds, float terrainSpacing, float maximumBrushSize)
         {

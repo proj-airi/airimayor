@@ -66,9 +66,13 @@ namespace CS2MCP
         private BrushPrefab m_OsmTerrainBrush;
         private Entity m_OsmTerrainBrushEntity;
         private EntityQuery m_OsmTerrainTools, m_OsmTerrainDefinitions, m_OsmTerrainTempBrushes;
+        private EntityQuery m_UnownedTerrainTiles;
 
         private void CreateOsmTerrainQueries()
         {
+            m_UnownedTerrainTiles = GetEntityQuery(ComponentType.ReadOnly<Game.Areas.MapTile>(), ComponentType.ReadOnly<Native>(),
+                ComponentType.ReadOnly<Game.Areas.Node>(), ComponentType.ReadOnly<Game.Areas.Triangle>(),
+                ComponentType.Exclude<Temp>(), ComponentType.Exclude<Deleted>());
             m_OsmTerrainTools = GetEntityQuery(ComponentType.ReadOnly<TerraformingData>(), ComponentType.ReadOnly<PrefabData>(),
                 ComponentType.Exclude<Deleted>(), ComponentType.Exclude<Locked>());
             m_OsmTerrainDefinitions = GetEntityQuery(ComponentType.ReadOnly<CreationDefinition>(),
@@ -116,6 +120,7 @@ namespace CS2MCP
                 throw new FormatException("The target height is outside the terrain height range for this city.");
 
             var mask = CityOsmTerrainMask.Create(level, math.cmax(1f / heights.scale.xz), TerrainToolSystem.kMaxBrushSizeInGame);
+            CheckOsmTerrainOwnership(mask);
             int4 rectangle = OsmTerrainPixels(ref heights, level.Bounds);
             var samples = new List<int>();
             for (int row = rectangle.y; row <= rectangle.w; row++)
@@ -146,6 +151,19 @@ namespace CS2MCP
             m_PendingRequest = request;
             Activate();
             return true;
+        }
+
+        private void CheckOsmTerrainOwnership(CityOsmTerrainMask mask)
+        {
+            using NativeArray<Entity> tiles = m_UnownedTerrainTiles.ToEntityArray(Allocator.Temp);
+            var center = new float3(mask.Center.x, 0, mask.Center.y);
+            foreach (Entity tile in tiles)
+            {
+                var nodes = EntityManager.GetBuffer<Game.Areas.Node>(tile, true);
+                var triangles = EntityManager.GetBuffer<Game.Areas.Triangle>(tile, true);
+                if (Game.Areas.AreaUtils.IntersectArea(center, mask.Radius, nodes, triangles))
+                    throw new FormatException("The terrain brush reaches land the city does not own.");
+            }
         }
 
         private TerrainHeightData ReadOsmTerrainHeights()
@@ -211,7 +229,7 @@ namespace CS2MCP
                 }
                 if (m_Stage == Stage.CreateDefinitions)
                 {
-                    if (!OsmTerrainBrushReady()) return;
+                    EnsureOsmTerrainBrush();
                     applyMode = ApplyMode.Clear;
                     CreateOsmTerrainDefinition();
                     m_Stage = Stage.Apply;
@@ -281,27 +299,24 @@ namespace CS2MCP
                 m_OsmTerrain.Samples.Count, m_OsmTerrain.Strokes);
         }
 
-        private bool OsmTerrainBrushReady()
+        private void EnsureOsmTerrainBrush()
         {
-            if (m_OsmTerrainBrush == null)
-            {
-                var prefabSystem = World.GetOrCreateSystemManaged<PrefabSystem>();
-                var brush = ScriptableObject.CreateInstance<BrushPrefab>();
-                brush.name = "AIRI Mayor Terrain Mask";
-                brush.m_Priority = int.MaxValue;
-                brush.m_Texture = BuildOsmTerrainTexture();
-                if (!prefabSystem.AddPrefab(brush))
-                {
-                    UnityEngine.Object.Destroy(brush.m_Texture);
-                    UnityEngine.Object.Destroy(brush);
-                    throw new InvalidOperationException("The city's terrain brush could not be registered.");
-                }
-                m_OsmTerrainBrush = brush;
-                m_OsmTerrainBrushEntity = prefabSystem.GetEntity(brush);
-            }
+            if (m_OsmTerrainBrush != null) return;
 
-            return EntityManager.HasComponent<BrushData>(m_OsmTerrainBrushEntity)
-                && EntityManager.GetComponentData<BrushData>(m_OsmTerrainBrushEntity).m_Archetype.Valid;
+            var prefabSystem = World.GetOrCreateSystemManaged<PrefabSystem>();
+            var brush = ScriptableObject.CreateInstance<BrushPrefab>();
+            brush.name = "AIRI Mayor Terrain Mask";
+            brush.m_Priority = int.MaxValue;
+            brush.m_Texture = BuildOsmTerrainTexture();
+            if (!prefabSystem.AddPrefab(brush))
+            {
+                UnityEngine.Object.Destroy(brush.m_Texture);
+                UnityEngine.Object.Destroy(brush);
+                throw new InvalidOperationException("The city's terrain brush could not be registered.");
+            }
+            m_OsmTerrainBrush = brush;
+            m_OsmTerrainBrushEntity = prefabSystem.GetEntity(brush);
+            brush.LateInitialize(EntityManager, m_OsmTerrainBrushEntity);
         }
 
         private Texture2D BuildOsmTerrainTexture()
