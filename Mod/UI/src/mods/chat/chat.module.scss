@@ -178,7 +178,7 @@ $cardInsetInline: 8rem;
 
 .conversationActions,
 .conversationRow,
-.conversationRow form {
+.conversationRename {
   display: flex;
   align-items: stretch;
   gap: 5rem;
@@ -199,7 +199,7 @@ $cardInsetInline: 8rem;
 }
 
 .conversationName,
-.conversationRow form,
+.conversationRename,
 .conversationRow input {
   flex: 1 1 auto;
   min-width: 0;

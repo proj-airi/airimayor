@@ -20,6 +20,12 @@ export const ConversationControls = ({ conversation, busy }: Props) => {
     ? key.slice(4) || text("Conversation.External", "External mayor")
     : text("Conversation.BuiltIn", "Built-in mayor");
 
+  const saveRename = (chatId: string) => {
+    if (!draft.trim()) return;
+    conversationCommand("rename", chatId, draft);
+    setRenameId(null);
+  };
+
   return (
     <div className={styles.conversationControls}>
       <div className={styles.conversationActions}>
@@ -41,17 +47,14 @@ export const ConversationControls = ({ conversation, busy }: Props) => {
           {conversation.chats.map((chat) => (
             <div key={chat.id} className={styles.conversationRow}>
               {renameId === chat.id ? (
-                <form onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!draft.trim()) return;
-                  conversationCommand("rename", chat.id, draft);
-                  setRenameId(null);
-                }}>
+                <div className={styles.conversationRename}>
                   <input type="text" value={draft} onChange={(event) => setDraft(event.target.value)}
                     aria-label={text("Conversation.Rename", "Rename")} />
-                  <button type="submit" disabled={!draft.trim()}>{text("Conversation.Save", "Save")}</button>
+                  <button type="button" disabled={!draft.trim()} onClick={() => saveRename(chat.id)}>
+                    {text("Conversation.Save", "Save")}
+                  </button>
                   <button type="button" onClick={() => setRenameId(null)}>{text("Conversation.Cancel", "Cancel")}</button>
-                </form>
+                </div>
               ) : (
                 <>
                   <button className={styles.conversationName} type="button" disabled={busy}
