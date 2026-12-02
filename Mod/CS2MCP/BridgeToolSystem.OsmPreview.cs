@@ -102,10 +102,24 @@ namespace CS2MCP
         private void CheckOsmDeletion(Entity candidate, HashSet<Entity> allowed, HashSet<Entity> deleted)
         {
             Temp temp = EntityManager.GetComponentData<Temp>(candidate);
-            if (temp.m_Original == Entity.Null || (temp.m_Flags & (TempFlags.Delete | TempFlags.Replace | TempFlags.Combine)) == 0) return;
-            if (!allowed.Contains(temp.m_Original))
+            Entity original = temp.m_Original;
+            if (original == Entity.Null || (temp.m_Flags & (TempFlags.Delete | TempFlags.Replace | TempFlags.Combine)) == 0) return;
+            if (!allowed.Contains(original))
+            {
+                if (IsOsmSubNetworkOfEditedFeature(original, allowed)) return;
                 throw new InvalidOperationException("The preview would remove another mapped feature.");
-            if ((temp.m_Flags & TempFlags.Delete) != 0) deleted.Add(temp.m_Original);
+            }
+            if ((temp.m_Flags & TempFlags.Delete) != 0) deleted.Add(original);
+        }
+
+        private bool IsOsmSubNetworkOfEditedFeature(Entity edge, HashSet<Entity> edited)
+        {
+            if (!EntityManager.HasComponent<Edge>(edge) || !EntityManager.HasComponent<Owner>(edge)) return false;
+            Entity owner = EntityManager.GetComponentData<Owner>(edge).m_Owner;
+            if (!edited.Contains(owner) || !EntityManager.HasBuffer<Game.Net.SubNet>(owner)) return false;
+            foreach (Game.Net.SubNet subNetwork in EntityManager.GetBuffer<Game.Net.SubNet>(owner, true))
+                if (subNetwork.m_SubNet == edge) return true;
+            return false;
         }
 
         private (Entity, int2) PreviewLocation(Entity entity, float3 position) =>
