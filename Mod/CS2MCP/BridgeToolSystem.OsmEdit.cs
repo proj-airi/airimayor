@@ -19,8 +19,7 @@ namespace CS2MCP
         public long WayId, StartId, EndId;
         public Entity Original, Prefab, Start, End;
         public Entity UpgradeSource;
-        public CompositionFlags Upgrades, AddedUpgrades;
-        public OsmRoadFeatureRequest Features;
+        public CompositionFlags Upgrades;
         public bool WriteUpgrades, InvertUpgrades;
         public float3 StartPosition, EndPosition;
         public RoadPath Curve;
@@ -62,7 +61,7 @@ namespace CS2MCP
             public bool ReadyToRead;
             public Dictionary<Entity, string> SubmittedNames;
             public readonly List<OsmRoadWitness> Edges = new List<OsmRoadWitness>();
-            public readonly Dictionary<Entity, (long Id, float3 Position)> Junctions = new Dictionary<Entity, (long, float3)>();
+            public readonly HashSet<(long Id, Entity Entity)> Junctions = new HashSet<(long, Entity)>();
             public readonly List<(OsmBuildingPlacement Placement, Entity Entity)> Objects =
                 new List<(OsmBuildingPlacement, Entity)>();
         }
@@ -172,7 +171,6 @@ namespace CS2MCP
                 }
                 CaptureOsmPreview();
                 CheckOsmAreaPreview();
-                CheckOsmNames(preview: true);
                 if (m_OsmEdit.Review != null)
                 {
                     m_OsmEdit.ReviewResult = m_OsmEdit.Review(m_OsmEdit.Objects);
@@ -205,7 +203,7 @@ namespace CS2MCP
                     throw new InvalidOperationException("Another city was loaded before the district could be checked.");
                 VerifyAppliedOsmEdit();
                 if (!AppliedOsmFacilityUpgradesMatch() || !AppliedOsmAreasMatch() ||
-                    !VerifyOsmTransitResult(m_OsmEdit.Routes) || !CheckOsmNames(preview: false)) return;
+                    !VerifyOsmTransitResult(m_OsmEdit.Routes) || !ApplyOsmNames()) return;
                 BridgeResponse result = m_OsmEdit.Readback(AppliedOsmEntities());
                 if (result == null) return;
                 CompletePending(result);

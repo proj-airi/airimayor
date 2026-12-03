@@ -41,13 +41,12 @@ namespace airimayor.Tests
             way.Tags["lit"] = "no";
             way.Tags["verge:left:surface"] = "grass";
 
-            var plan = OsmRoadUpgrades.Resolve(way, previous, false, flags => Measure(flags));
+            var upgrades = OsmRoadUpgrades.Resolve(way, previous, false, flags => Measure(flags));
 
             Assert.Equal(CompositionFlags.Side.PrimaryTrack | CompositionFlags.Side.SecondaryBeautification
-                | CompositionFlags.Side.PrimaryBeautification, plan.Flags.m_Left);
-            Assert.Equal(previous.m_Right, plan.Flags.m_Right);
-            Assert.Equal(default, plan.Flags.m_General);
-            Assert.Null(plan.Features.Mismatch(Measure(plan.Flags)));
+                | CompositionFlags.Side.PrimaryBeautification, upgrades.m_Left);
+            Assert.Equal(previous.m_Right, upgrades.m_Right);
+            Assert.Equal(default, upgrades.m_General);
         }
 
         [Fact]
@@ -56,11 +55,11 @@ namespace airimayor.Tests
             var way = new OsmWay(12);
             way.Tags["lit"] = "yes";
 
-            var plan = OsmRoadUpgrades.Resolve(way, default, false, flags => Measure(flags, baseLighting: true));
+            var upgrades = OsmRoadUpgrades.Resolve(way, default, false, flags => Measure(flags, baseLighting: true));
 
-            Assert.Equal(default, plan.Flags.m_General);
-            Assert.Equal(default, plan.Flags.m_Left);
-            Assert.Equal(default, plan.Flags.m_Right);
+            Assert.Equal(default, upgrades.m_General);
+            Assert.Equal(default, upgrades.m_Left);
+            Assert.Equal(default, upgrades.m_Right);
         }
 
         [Fact]
@@ -83,11 +82,10 @@ namespace airimayor.Tests
             way.Tags["sidewalk:left:width"] = "4 m";
             way.Tags["parking:right"] = "no";
 
-            var plan = OsmRoadUpgrades.Resolve(way, previous, true, flags => Measure(flags));
+            var upgrades = OsmRoadUpgrades.Resolve(way, previous, true, flags => Measure(flags));
 
-            Assert.Equal(default, plan.Flags.m_Left);
-            Assert.Equal(CompositionFlags.Side.WideSidewalk, plan.Flags.m_Right);
-            Assert.Null(plan.Features.Mismatch(Measure(plan.Flags)));
+            Assert.Equal(default, upgrades.m_Left);
+            Assert.Equal(CompositionFlags.Side.WideSidewalk, upgrades.m_Right);
         }
 
         [Fact]

@@ -152,7 +152,7 @@ namespace CS2MCP
             return tags;
         }
 
-        internal static (CompositionFlags Flags, OsmRoadFeatureRequest Features) Resolve(
+        internal static CompositionFlags Resolve(
             OsmWay way, CompositionFlags previous, bool reverse, Func<CompositionFlags, OsmRoadFeatures> readFeatures)
         {
             var left = ReadSide(way, "left");
@@ -167,15 +167,15 @@ namespace CS2MCP
                 ReadBool(way, MedianGrass, CityOsm.Tag(way, MedianGrass)));
             flags.m_General = SetMedian(flags.m_General, CompositionFlags.General.SecondaryMiddleBeautification,
                 ReadBool(way, MedianTrees, CityOsm.Tag(way, MedianTrees)));
-            if (request.IsEmpty) return (flags, request);
+            if (request.IsEmpty) return flags;
 
             OsmRoadFeatures actual = readFeatures(flags);
-            if (request.Mismatch(actual) == null) return (flags, request);
+            if (request.Mismatch(actual) == null) return flags;
             var candidate = request.Apply(flags, actual);
             string unmet = request.Mismatch(candidate == flags ? actual : readFeatures(candidate));
             if (unmet != null)
                 throw new FormatException($"The road asset for way {way.Id} cannot realize {unmet}.");
-            return (candidate, request);
+            return candidate;
         }
 
         internal static bool OnlyFeatureTagsChanged(OsmWay original, OsmWay way)

@@ -226,7 +226,11 @@ namespace CS2MCP
                 foreach (var result in realized.Distinct())
                 {
                     OsmElement mapped = features[(result.Kind, OsmEntityIdentity(result.Entity))].FirstOrDefault();
-                    if (mapped == null) return null;
+                    if (mapped == null)
+                    {
+                        if (EntityManager.HasComponent<Edge>(result.Entity) || EntityManager.HasComponent<Node>(result.Entity)) continue;
+                        return null;
+                    }
                     string prefix = result.Kind.ToString().ToLowerInvariant() + "/";
                     string source = prefix + result.Source.ToString(CultureInfo.InvariantCulture);
                     if (!matches.TryGetValue(source, out var refs)) matches.Add(source, refs = new List<string>());
@@ -365,7 +369,6 @@ namespace CS2MCP
                 ? EntityManager.GetComponentData<Upgraded>(source).m_Flags : default;
             CompositionFlags previous = invertNative ? NetCompositionHelpers.InvertCompositionFlags(existing) : existing;
             CompositionFlags requested = previous;
-            OsmRoadFeatureRequest features = default;
             MapGrade? grade = isUtility ? (MapGrade?)null : OsmRoadGrade(way);
             if (roadUpgrades)
             {
@@ -375,7 +378,7 @@ namespace CS2MCP
                 OsmRoadFeatures? actual = ReadRoadGrade(EntityManager, composition) == grade
                     ? OsmRoadComposition.Read(EntityManager, composition) : null;
                 if (invertNative && actual.HasValue) actual = actual.Value.Reversed();
-                (requested, features) = OsmRoadUpgrades.Resolve(way, previous, reverse, flags =>
+                requested = OsmRoadUpgrades.Resolve(way, previous, reverse, flags =>
                     flags == previous && actual.HasValue ? actual.Value
                         : OsmRoadComposition.ReadPrefab(m_System, prefab, flags, grade.Value,
                             World.GetOrCreateSystemManaged<CityConfigurationSystem>().leftHandTraffic));
@@ -422,7 +425,6 @@ namespace CS2MCP
                         WayId = way.Id, StartId = startId, EndId = endId, Curve = curve, Original = original,
                         UpgradeSource = source, InvertUpgrades = invertNative, Upgrades = requested,
                         WriteUpgrades = roadUpgrades && (original == Entity.Null || requested != previous),
-                        AddedUpgrades = added, Features = features,
                         StartPosition = target.Positions[startId], EndPosition = target.Positions[endId],
                         Prefab = prefab, Start = OsmEndpoint(target.Document.Nodes[startId]), End = OsmEndpoint(target.Document.Nodes[endId]),
                         Ground = ground, Grade = approach ? null : grade, Name = OsmRequestedName(originalWay, way),
